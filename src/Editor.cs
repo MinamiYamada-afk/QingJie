@@ -32,7 +32,7 @@ internal partial class Editor : Form {
     static readonly Keys[] letters={Keys.V,Keys.R,Keys.O,Keys.E,Keys.A,Keys.B,Keys.H,Keys.M,Keys.T,Keys.N};
     internal Editor(Bitmap bitmap,Rectangle screen,List<Rectangle> candidates) {
         live=candidates!=null;windows=candidates;desk=screen;full=new Rectangle(Point.Empty,bitmap.Size);
-        layers=new Layers(bitmap);modes[(int)Tool.Face]=Stickers.First;
+        layers=new Layers(bitmap);
         progress.Tick+=delegate{Invalidate(Art.ProgressArea(View(box),units));};
         Text=live?"轻截 · 截图":"轻截 · 编辑";Icon=Images.AppIcon;
         AutoScaleMode=AutoScaleMode.None;ShowInTaskbar=false;KeyPreview=true;

@@ -114,7 +114,7 @@ internal sealed class Mark {
             case Tool.Step:
                 r=Bounds;g.FillEllipse(fill,r);using(Pen white=new Pen(Color.White,1.7f))g.DrawEllipse(white,r);
                 Art.Label(g,Number.ToString(),r,r.Height*(Number>99?.36f:.52f),Color.GetBrightness()>.8f?Art.Ink:Color.White,true);break;
-            case Tool.Face:Face(g,Bounds,Mode);break;
+            case Tool.Face:Stickers.Draw(g,Bounds,Mode);break;
             }
         }
     }
@@ -158,48 +158,6 @@ internal sealed class Mark {
             g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;
             g.DrawImage(thumb,r,new Rectangle(Point.Empty,thumb.Size),GraphicsUnit.Pixel);
             g.Restore(state);
-        }
-    }
-    internal static void Face(Graphics g,RectangleF rect,int kind){
-        if(kind>=Stickers.First){Stickers.Draw(g,rect,kind);return;}
-        GraphicsState s=g.Save();g.TranslateTransform(rect.X,rect.Y);g.ScaleTransform(rect.Width/48,rect.Height/48);
-        using(Brush yellow=new LinearGradientBrush(new Rectangle(0,0,48,48),Color.FromArgb(255,232,104),Color.FromArgb(255,174,35),90f))
-        using(Brush dark=new SolidBrush(Color.FromArgb(79,51,29)))
-        using(Brush red=new SolidBrush(Color.FromArgb(239,65,83)))
-        using(Brush blue=new SolidBrush(Color.FromArgb(76,171,255)))
-        using(Pen p=new Pen(Color.FromArgb(79,51,29),2.6f)){
-            p.StartCap=p.EndCap=LineCap.Round;
-            if(kind==6)Heart(g,red,3,6,42);
-            else if(kind==7||kind==8){
-                using(Brush b=new SolidBrush(kind==7?Art.Accent:Art.Red)) g.FillEllipse(b,2,2,44,44);
-                Art.Icon(g,kind==7?Tool.Ok:Tool.Cancel,new Rectangle(8,8,32,32),Color.White,3f);
-            }else if(kind==9) {
-                PointF[] pts=new PointF[10];for(int i=0;i<10;i++){double ang=(i-2.5)*Math.PI/5;double sz=i%2==0?23:11;
-                    pts[i]=new PointF(24+(float)(Math.Cos(ang)*sz),25+(float)(Math.Sin(ang)*sz));}
-                g.FillPolygon(yellow,pts);
-            }else{
-                g.FillEllipse(yellow,1,1,46,46);
-                if(kind==3){
-                    g.FillRectangle(dark,5,15,38,3);Art.Fill(g,new Rectangle(6,15,16,10),4,Art.Ink);Art.Fill(g,new Rectangle(26,15,16,10),4,Art.Ink);
-                }else for(int x=15;x<=33;x+=18){
-                    if(kind==2)Heart(g,red,x-7,12,14);
-                    else if(kind==1||kind==5&&x==33) g.DrawArc(p,x-5,16,10,9,195,150);
-                    else {g.FillEllipse(dark,x-2.8f,14,5.6f,8);if(kind==4)g.FillEllipse(blue,x-3,22,6,11);}
-                }
-                if(kind==4)g.DrawArc(p,17,30,14,10,200,140);
-                else if(kind==1||kind==2) {
-                    g.FillPie(dark,12,17,24,22,0,180);g.FillPie(red,18,29,12,9,0,180);
-                    Art.Fill(g,new Rectangle(14,28,20,4),2,Color.White);
-                }else g.DrawArc(p,13,18,22,18,20,140);
-                if(kind==5)g.FillEllipse(red,21,35,8,5);
-            }
-        }g.Restore(s);
-    }
-    static void Heart(Graphics g,Brush b,float x,float y,float size){
-        using(GraphicsPath p=new GraphicsPath()){
-            p.AddBezier(x+size/2,y+size*.24f,x-size*.02f,y-size*.32f,x-size*.34f,y+size*.4f,x+size/2,y+size*.91f);
-            p.AddBezier(x+size/2,y+size*.91f,x+size*1.34f,y+size*.4f,x+size*1.02f,y-size*.32f,x+size/2,y+size*.24f);
-            g.FillPath(b,p);
         }
     }
 }

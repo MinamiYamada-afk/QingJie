@@ -14,13 +14,18 @@ internal sealed class Popup : ContextMenuStrip {
         internal PaintMenu(){RoundedEdges=false;}
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){e.Graphics.Clear(Color.White);}
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
-            Art.Quality(e.Graphics);
+            var state=e.Graphics.Save();
+            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             Art.Stroke(e.Graphics,new Rectangle(0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1),D(8),Art.Border);
+            e.Graphics.Restore(state);
         }
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
             if(!e.Item.Selected||!e.Item.Enabled)return;
-            Art.Quality(e.Graphics);
+            // ToolStrip shares its drawing surface across rows. Isolate hover effects.
+            var state=e.Graphics.Save();
+            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             Art.Fill(e.Graphics,new Rectangle(D(4),1,e.Item.Width-D(8),e.Item.Height-2),D(5),Color.FromArgb(241,242,243));
+            e.Graphics.Restore(state);
         }
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){
             using(Pen p=new Pen(Color.FromArgb(236,236,236)))e.Graphics.DrawLine(p,D(12),e.Item.Height/2,e.Item.Width-D(12),e.Item.Height/2);
@@ -36,10 +41,12 @@ internal sealed class Popup : ContextMenuStrip {
                 Art.Icon(e.Graphics,glyph.Value,new RectangleF(r.X-1,(r.Height-D(18))/2,D(18),D(18)),tint,1.5f);
                 r.X+=D(29);r.Width-=D(29);
             }
+            var state=e.Graphics.Save();
+            e.Graphics.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             TextFormatFlags flags=TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix;
             TextRenderer.DrawText(e.Graphics,item.Text,item.Font,r,item.Enabled?Art.Ink:Color.Silver,flags);
             if(item.HasDropDownItems){
-                Art.Quality(e.Graphics);
+                e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 using(Pen p=new Pen(Art.Muted,Art.Scale()*1.2f)){
                     int x=r.Right-D(3),y=r.Height/2;
                     e.Graphics.DrawLines(p,new[]{new Point(x-D(3),y-D(4)),new Point(x+D(1),y),new Point(x-D(3),y+D(4))});
@@ -47,10 +54,11 @@ internal sealed class Popup : ContextMenuStrip {
             }else if(!string.IsNullOrEmpty(item.Key)){
                 using(Font f=Art.Font(D(12)))TextRenderer.DrawText(e.Graphics,item.Key,f,r,item.Enabled?Art.Muted:Color.Silver,flags|TextFormatFlags.Right);
             }
+            e.Graphics.Restore(state);
         }
     }
     internal Popup(){
-        Font=Art.Font(D(14));BackColor=Color.White;ForeColor=Art.Ink;
+        Font=Art.Font(D(14));BackColor=Color.White;ForeColor=Art.Ink;Cursor=Cursors.Default;
         ShowImageMargin=false;ShowCheckMargin=false;Padding=new Padding(0,D(6),0,D(6));
         Renderer=new PaintMenu();DropShadowEnabled=true;MinimumSize=new Size(D(236),0);
     }

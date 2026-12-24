@@ -15,6 +15,30 @@ internal partial class Tests {
             b.Save("build\\"+name+".png",ImageFormat.Png);
         }
     }
+    static Bitmap MenuState(Popup menu,int selected,string name){
+        menu.Items[selected].Select();
+        Bitmap b=new Bitmap(menu.Width,menu.Height);
+        menu.DrawToBitmap(b,new Rectangle(Point.Empty,b.Size));
+        if(name!=null)b.Save("build\\"+name+".png",ImageFormat.Png);
+        return b;
+    }
+    internal static void CheckHover(Popup menu,int hover,int other,string label){
+        using(Bitmap before=MenuState(menu,other,null))
+        using(Bitmap after=MenuState(menu,hover,"hover-"+label)){
+            ToolStripItem row=menu.Items[hover];
+            Rectangle r=row.Bounds;
+            int changed=0,ink=0;
+            for(int x=r.Left+(int)(40*Art.Scale());x<r.Right-7;x++)
+            for(int y=r.Top+2;y<r.Bottom-2;y++){
+                Color a=before.GetPixel(x,y),b=after.GetPixel(x,y);
+                // A different hover background changes antialiased pixels by at most 14 levels.
+                if(a.G<180)ink++;
+                if(Math.Abs(a.G-b.G)>16||Math.Abs(a.R-b.R)>16||Math.Abs(a.B-b.B)>16)changed++;
+            }
+            Verify(row.Selected&&ink>10&&before.GetPixel(r.Left+8,r.Top+r.Height/2)!=after.GetPixel(r.Left+8,r.Top+r.Height/2),"Actual menu hover rendered "+label);
+            Verify(changed==0,"Stable glyphs on hover "+label+" (changed "+changed+" pixels)");
+        }
+    }
     static Bitmap Example(){
         Bitmap page=new Bitmap(1100,765,PixelFormat.Format32bppRgb);
         using(Graphics g=Graphics.FromImage(page)){
@@ -38,6 +62,7 @@ internal partial class Tests {
         using(Popup tray=launcher.TrayMenu()){
             Verify(tray.Items.Count==8&&tray.Items[0].Text=="开始截图"&&tray.Items[7].Text=="退出轻截","Tray groups");
             MenuSnapshot(tray,"tray-menu");
+            CheckHover(tray,0,2,"tray");CheckHover(tray,2,4,"delay");CheckHover(tray,5,7,"settings");
             Verify(tray.Width>=230&&tray.Items[0].Width>=230,"Tray shortcut and text fit the menu");
         }
         using(Editor ed=new Editor(Demo(),new Rectangle(0,0,1250,800),new List<Rectangle>())){
@@ -53,12 +78,12 @@ internal partial class Tests {
         using(Graphics g=Graphics.FromImage(sheet)){
             g.Clear(Color.White);g.FillRectangle(Brushes.Black,440,0,440,sheet.Height);
             int verified=0;
-            for(int id=10;id<Stickers.End;id++){
-                int i=id-10,x=i%10*44+2,y=i/10*44+2;
-                foreach(int shift in new[]{0,440})Mark.Face(g,new Rectangle(x+shift,y,40,40),id);
+            for(int id=0;id<Stickers.Names.Length;id++){
+                int x=id%10*44+2,y=id/10*44+2;
+                foreach(int shift in new[]{0,440})Stickers.Draw(g,new Rectangle(x+shift,y,40,40),id);
                 if(sheet.GetPixel(x,y).R>245&&sheet.GetPixel(x+440,y).R<10)verified++;
             }
-            Verify(verified==109&&Stickers.Names.Length==119,"Transparent edges on 109 stickers, ten original drawings");
+            Verify(verified==109&&Stickers.Names.Length==109,"Transparent edges on all 109 built-in stickers");
             sheet.Save("build\\sticker-proof.png",ImageFormat.Png);
         }
         using(Bitmap b=new Bitmap(538,200)){
@@ -77,7 +102,7 @@ internal partial class Tests {
                 view.SelectLine(1);Verify(view.Body.SelectedText==data.Strings[1],"Navigate OCR rows without hard wraps");
                 view.Body.Text="校对文字";view.TogglePanel();view.TogglePanel();
                 Verify(view.Body.Text=="校对文字","Retain manual changes while toggling sidebar");
-                using(Popup menu=view.MoreMenu())MenuSnapshot(menu,"review-menu");
+                using(Popup menu=view.MoreMenu()){MenuSnapshot(menu,"review-menu");CheckHover(menu,1,3,"review");}
             }
             using(ReviewCanvas canvas=new ReviewCanvas{Picture=b,Size=new Size(700,300)}){
                 canvas.ZoomBy(0);Verify(canvas.Zoom==1,"1:1 zoom");canvas.Rotate();
@@ -90,7 +115,7 @@ internal partial class Editor {
     internal void CheckAdjustments(){
         using(Popup m=MoreMenu()){
             Tests.Verify(m.Items.Count==5&&m.Items[0].Text=="一键打码"&&m.Items[1].Text=="识别二维码","Compact grouped menu");
-            Tests.MenuSnapshot(m,"capture-menu");
+            Tests.MenuSnapshot(m,"capture-menu");Tests.CheckHover(m,3,0,"submenu");
         }
         ClickTool(Tool.Box);Drag(410,143,580,255);
         Tests.Verify(marked==0&&GripPoints(layers.Items[0]).Length==8,"Draw and immediately select box");
@@ -133,19 +158,20 @@ internal partial class Editor {
         RenderSample("stickers");
         Press(buttons.Find(z=>z.Group==5&&z.Value==1));RenderSample("symbols");
         Tests.Verify(buttons.FindAll(z=>z.Group==3).Count==29,"29 gestures and objects");
-        Press(buttons.Find(z=>z.Group==3&&z.Value==118));Drag(462,140,462,140);
-        Tests.Verify(!facesExpanded&&layers.Items.Count==1&&layers.Items[0].Mode==118,"Pick and place last sticker");
+        Press(buttons.Find(z=>z.Group==3&&z.Value==108));Drag(462,140,462,140);
+        Tests.Verify(!facesExpanded&&layers.Items.Count==1&&layers.Items[0].Mode==108,"Pick and place last sticker");
         Rectangle b=layers.Items[0].Bounds;
         Drag(b.Right,b.Bottom,b.Right+19,b.Bottom+19);
         Tests.Verify(layers.Items[0].IconSize==b.Width+38&&layers.Items.Count==1,"Sticker corner resizing");
-        ClickTool(Tool.Face);Press(buttons.Find(z=>z.Group==5&&z.Value==2));
-        Tests.Verify(buttons.FindAll(z=>z.Group==3).Count==10,"Keep original drawings");
-        Press(buttons.Find(z=>z.Group==3&&z.Value==7));Drag(744,116,744,116);
-        Tests.Verify(layers.Items.Count==2&&layers.Items[1].Mode==7,"Draw original vector sticker");
+        ClickTool(Tool.Face);
+        Tests.Verify(buttons.FindAll(z=>z.Group==5).Count==2&&tabs.Length==2&&tabs[0]=="表情"&&tabs[1]=="手势与物品","Only the two HD sticker tabs");
+        Press(buttons.Find(z=>z.Group==5&&z.Value==0));
+        Press(buttons.Find(z=>z.Group==3&&z.Value==0));Drag(744,116,744,116);
+        Tests.Verify(layers.Items.Count==2&&layers.Items[1].Mode==0,"Draw the first smile after changing tabs");
     }
     internal void CheckCompactGrid(){
         ClickTool(Tool.Face);Tests.Verify(BarFits()&&faceMax>0,"Compact grid fits short screens");
-        ScrollFaces(8);Tests.Verify(buttons.Exists(z=>z.Group==3&&z.Value==89),"Last sticker reachable by scroll");
+        ScrollFaces(8);Tests.Verify(buttons.Exists(z=>z.Group==3&&z.Value==79),"Last sticker reachable by scroll");
     }
 }
 }

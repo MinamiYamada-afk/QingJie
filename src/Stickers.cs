@@ -7,9 +7,8 @@ using System.Reflection;
 
 namespace QingJie {
 internal static class Stickers {
-    internal const int First=10, Symbols=90, End=119;
+    internal const int Symbols=80;
     internal static readonly string[] Names=(
-        "微笑 大笑 喜欢 墨镜 难过 调皮 爱心 对勾 叉号 星星 "+
         "微笑 撇嘴 色 发呆 得意 流泪 害羞 闭嘴 睡 大哭 "+
         "尴尬 发怒 调皮 呲牙 惊讶 难过 囧 抓狂 吐 偷笑 "+
         "愉快 白眼 傲慢 困 惊恐 憨笑 悠闲 咒骂 疑问 嘘 "+
@@ -24,7 +23,7 @@ internal static class Stickers {
     const int Side=128;
     static readonly Lazy<Bitmap[]> atlas=new Lazy<Bitmap[]>(Load);
     static Bitmap[] Load(){
-        Bitmap[] result=new Bitmap[End-First];
+        Bitmap[] result=new Bitmap[Names.Length];
         using(Stream data=Assembly.GetExecutingAssembly().GetManifestResourceStream("stickers.bin"))
         using(BinaryReader input=new BinaryReader(data)){
             for(int i=0;i<result.Length;i++){
@@ -43,18 +42,18 @@ internal static class Stickers {
     internal static void Draw(Graphics g,RectangleF r,int index){
         GraphicsState saved=g.Save();
         g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.PixelOffsetMode=PixelOffsetMode.Half;
-        g.DrawImage(atlas.Value[index-First],r,new RectangleF(0,0,Side,Side),GraphicsUnit.Pixel);
+        g.DrawImage(atlas.Value[index],r,new RectangleF(0,0,Side,Side),GraphicsUnit.Pixel);
         g.Restore(saved);
     }
 }
 
 internal partial class Editor {
-    static readonly string[] tabs={"表情","手势与物品","简笔"};
-    static readonly int[] starts={Stickers.First,Stickers.Symbols,0},counts={80,29,10};
+    static readonly string[] tabs={"表情","手势与物品"};
+    static readonly int[] starts={0,Stickers.Symbols},counts={Stickers.Symbols,Stickers.Names.Length-Stickers.Symbols};
     int faceTab,faceRow,faceMax;
     bool facesExpanded;
     void OpenFaces(){
-        facesExpanded=true;faceTab=Mode<Stickers.First?2:Mode<Stickers.Symbols?0:1;
+        facesExpanded=true;faceTab=Mode<Stickers.Symbols?0:1;
         faceRow=(Mode-starts[faceTab])/10;LayoutBar();Invalidate();
     }
     void FoldFaces(){facesExpanded=false;LayoutBar();Invalidate();}
@@ -87,8 +86,8 @@ internal partial class Editor {
             buttons.Add(new ButtonZone{Group=7,Rect=new Rectangle(left,y,D(52),header),Title="更换表情"});return;
         }
         int available=w-2*pad-D(81)-(faceMax>0?D(52):0);
-        for(int i=0;i<3;i++){
-            int span=Math.Min(available*(i==1?44:28)/100,D(i==1?94:60));
+        for(int i=0;i<tabs.Length;i++){
+            int span=Math.Min(available*(i==1?62:38)/100,D(i==1?94:60));
             buttons.Add(new ButtonZone{Group=5,Rect=new Rectangle(left,y,span,header),Title=tabs[i],Value=i});
             left+=span;
         }
@@ -119,7 +118,7 @@ internal partial class Editor {
             }
             int id=fold?Mode:z.Value;
             int n=Math.Min(r.Height,D(22));
-            Mark.Face(g,new Rectangle(cx-n/2,cy-n/2,n,n),id);
+            Stickers.Draw(g,new Rectangle(cx-n/2,cy-n/2,n,n),id);
         }
     }
     void ChooseFace(ButtonZone z){
