@@ -25,6 +25,7 @@ foreach($notice in 'MPL-2.0.txt','WebView2-LICENSE.txt','WebView2-NOTICE.txt'){
     $flags+='/resource:lib\'+$notice+','+$notice
 }
 $flags+='/resource:THIRD-PARTY.md,Notices.txt'
+$flags+='/resource:src\stickers.bin,stickers.bin'
 $exe='release\'+[char]0x8f7b+[char]0x622a+'.exe'
 if($Portable){
     $dir=Join-Path $PSScriptRoot 'build\portable'
@@ -35,12 +36,12 @@ if($Portable){
 & $csc $flags /target:winexe "/out:$exe" /main:QingJie.Program src\*.cs
 if($LASTEXITCODE -ne 0){throw 'Build failed'}
 if($BuildSmoke){
-    & $csc $flags /target:exe /out:build\DesktopSmoke.exe /main:QingJie.DesktopSmoke src\*.cs tests\DesktopSmoke.cs
+    & $csc $flags /target:exe /out:build\DesktopSmoke.exe /main:QingJie.DesktopSmoke src\*.cs tests\DesktopSmoke.cs tests\ScrollSmoke.cs
     if($LASTEXITCODE -ne 0){throw 'Smoke test compile failed'}
 }
 if($Test) {
     if($Portable){Copy-Item -Path 'lib\language\*.bin','lib\language\*.spm' -Destination 'build' -Force}
-    & $csc $flags /target:exe /out:build\Tests.exe /main:QingJie.Tests src\*.cs tests\Tests.cs tests\TranslationTests.cs
+    & $csc $flags /target:exe /out:build\Tests.exe /main:QingJie.Tests src\*.cs tests\Tests.cs tests\TranslationTests.cs tests\LongCaptureTests.cs tests\FeatureTests.cs
     if($LASTEXITCODE -ne 0){throw 'Test compile failed'}
     & .\build\Tests.exe
     if($LASTEXITCODE -ne 0){throw 'Failed tests'}

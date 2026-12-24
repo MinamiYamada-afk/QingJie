@@ -13,7 +13,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("轻截")]
 [assembly: AssemblyProduct("轻截")]
 [assembly: AssemblyDescription("独立截图与标注工具")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 namespace QingJie {
 internal static class Native {
@@ -23,6 +23,9 @@ internal static class Native {
     [DllImport("user32.dll")] internal static extern IntPtr SendMessage(IntPtr hwnd,int msg,IntPtr wp, IntPtr lp);
     [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] internal static extern bool SetWindowDisplayAffinity(IntPtr hwnd,uint affinity);
+    [DllImport("user32.dll")] internal static extern bool GetWindowDisplayAffinity(IntPtr hwnd,out uint affinity);
+    [DllImport("user32.dll")] internal static extern IntPtr WindowFromPoint(Point pt);
+    [DllImport("user32.dll")] internal static extern bool PostMessage(IntPtr window,int message,IntPtr wp,IntPtr lp);
     [DllImport("user32.dll")] internal static extern bool SetProcessDpiAwarenessContext(IntPtr mode);
     [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd,int attr,out Box rect,int size);
@@ -66,7 +69,6 @@ internal static class Native {
 internal static class Images {
     internal static Icon AppIcon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
     internal static string DataDir { get {return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QingJie");} }
-    internal static string Favorites {get {return Path.Combine(DataDir,"收藏");}}
     internal static string Stamp {get {return "轻截_"+DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");}}
     internal static Bitmap Copy(Image src, Rectangle r) {
         if(r.Width<1||r.Height<1||r.Width>32000||r.Height>32000||(long)r.Width*r.Height>65000000)
@@ -98,10 +100,6 @@ internal static class Images {
             return true;
         }
     }
-    internal static void Favorite(Bitmap img) {
-        Directory.CreateDirectory(Favorites);img.Save(Path.Combine(Favorites, Stamp+".png"), ImageFormat.Png);
-    }
-    internal static void OpenFavorites() {Directory.CreateDirectory(Favorites);Process.Start(new ProcessStartInfo(Favorites){UseShellExecute=true});}
     internal static DataObject ImageData(Bitmap flat,MemoryStream png){
         png.Position=0;
         DataObject obj=new DataObject();obj.SetImage(flat);obj.SetData("PNG",false,png);return obj;
@@ -117,14 +115,6 @@ internal static class Images {
     internal static void ClipText(string s) {if(!string.IsNullOrEmpty(s)) Clipboard.SetDataObject(s,true,10,50);}
     internal static void Error(IWin32Window owner,Exception e) {
         MessageBox.Show(owner,e.GetBaseException().Message,"轻截",MessageBoxButtons.OK,MessageBoxIcon.Information);
-    }
-    internal static void Add(ContextMenuStrip menu,string label,Action action,bool enabled=true) {
-        ToolStripMenuItem item=new ToolStripMenuItem(label);item.Enabled=enabled;
-        item.Click+=delegate {try{action();}catch(Exception e){Error(menu.SourceControl,e);}}; menu.Items.Add(item);
-    }
-    internal static ContextMenuStrip Menu() {
-        ContextMenuStrip m=new ContextMenuStrip {ShowImageMargin=false,Font=Art.Font(14*Art.Scale()),Padding=new Padding(5,6,5,6),BackColor=Color.White,ForeColor=Art.Ink};
-        m.RenderMode=ToolStripRenderMode.System;return m;
     }
 }
 internal static class Program {

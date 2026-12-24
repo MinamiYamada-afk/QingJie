@@ -18,7 +18,7 @@ internal sealed class Mark {
         return Rectangle.FromLTRB(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Max(a.X,b.X),Math.Max(a.Y,b.Y));
     }
     internal int FontSize {get{return 10+Width*4;}}
-    internal int IconSize {get{return 24+Width*7;}}
+    internal int IconSize {get{return Number>0?Number:24+Width*7;}}
     internal int BrushSize {get{return 10+Width*6;}}
     internal Mark Clone() {
         Mark m=(Mark)MemberwiseClone();m.Path=new List<Point>(Path);m.Boxes=new List<Rectangle>(Boxes);return m;
@@ -161,6 +161,7 @@ internal sealed class Mark {
         }
     }
     internal static void Face(Graphics g,RectangleF rect,int kind){
+        if(kind>=Stickers.First){Stickers.Draw(g,rect,kind);return;}
         GraphicsState s=g.Save();g.TranslateTransform(rect.X,rect.Y);g.ScaleTransform(rect.Width/48,rect.Height/48);
         using(Brush yellow=new LinearGradientBrush(new Rectangle(0,0,48,48),Color.FromArgb(255,232,104),Color.FromArgb(255,174,35),90f))
         using(Brush dark=new SolidBrush(Color.FromArgb(79,51,29)))
@@ -204,6 +205,7 @@ internal sealed class Mark {
 }
 internal sealed class Layers : IDisposable {
     readonly Bitmap source;
+    internal Bitmap Original {get{return source;}}
     internal Bitmap Canvas;
     internal List<Mark> Items=new List<Mark>();
     Stack<List<Mark>> undone=new Stack<List<Mark>>();

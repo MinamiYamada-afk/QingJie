@@ -14,7 +14,7 @@ internal partial class Editor {
     internal void Drag(int x,int y,int tx,int ty){
         Mouse(x,y,0);Mouse(tx,ty,1);Mouse(tx,ty,2);
     }
-    internal void SetMode(int value){Mode=value;}
+    internal void SetMode(int value){Mode=value;if(facesExpanded)FoldFaces();}
     internal void FinishText(string s){editor.Text=s;CommitText();}
     internal void RenderSample(string file) {
         using(Bitmap b=new Bitmap(Width,Height)){
@@ -81,8 +81,7 @@ internal partial class Tests {
             home.SetShortcut(Keys.None);
         }
         using(Pinned pin=new Pinned(Demo(),new Point(100,100)))Snapshot(pin,"pin");
-        using(Readout r=new Readout("提取文字","这是一段识别结果。"))Snapshot(r,"readout");
-        using(ScrollPanel p=new ScrollPanel(new Rectangle(0,0,990,460)))Snapshot(p,"scroll");
+        using(Readout r=new Readout("二维码内容","这是一段识别结果。"))Snapshot(r,"readout");
         Verify(true,"Forms can be built and rendered");
     }
     static void CheckEditor(){
@@ -323,6 +322,8 @@ internal partial class Tests {
         Program.Resolve();Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         if(args.Length==1&&args[0]=="--translate")return TranslateTest();
         Suite("Shortcut dialog",CheckKeyDialog);
+        Suite("Long capture",CheckLongCapture);
+        Suite("New features",CheckFeatures);
         Suite("Forms",CheckUi);Suite("Editor",CheckEditor);Suite("Scroll",CheckScroll);Suite("Recognition",CheckRead);Suite("Keys",CheckKeys);Suite("Output",CheckOutput);
         Console.WriteLine("PASS "+passed+" FAIL "+failed);return failed;
     }

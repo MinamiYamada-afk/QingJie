@@ -1,9 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.Windows.Forms;
+using System.Runtime.InteropServices;
 
 namespace QingJie {
 internal sealed class ScrollRows {
@@ -13,34 +11,43 @@ internal sealed class ScrollRows {
     readonly int[] busy;
     internal ScrollRows(Bitmap b){
         H=b.Height;lum=new byte[Samples*H];busy=new int[H];
-        byte[] bytes=Recognition.Pixels(b);
-        for(int y=0;y<H;y++) {
-            int level=0;
-            for(int x=0;x<Samples;x++){
-                int px=4*(b.Width*y+4+(b.Width-16)*x/Samples);
-                int v=(bytes[px]*2+bytes[px+1]*4+bytes[px+2]*2)>>3;
-                lum[y*Samples+x]=(byte)v;
-                if(x>0)busy[y]+=Math.Min(48,Math.Abs(level-v));
-                level=v;
+        // Avoid allocating a full desktop-sized byte array on each tick.
+        byte[] bytes=new byte[b.Width*4];
+        BitmapData data=b.LockBits(new Rectangle(Point.Empty,b.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
+        try{
+            for(int y=0;y<H;y++) {
+                Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),bytes,0,bytes.Length);
+                int level=0;
+                for(int x=0;x<Samples;x++){
+                    int px=4*(4+(b.Width-16)*x/Samples);
+                    int v=(bytes[px]+bytes[px+1]*2+bytes[px+2])>>2;
+                    lum[y*Samples+x]=(byte)v;
+                    if(x>0)busy[y]+=Math.Min(48,Math.Abs(level-v));
+                    level=v;
+                }
             }
-        }
+        }finally{b.UnlockBits(data);}
     }
-    int Distance(int a,ScrollRows next,int b){
+    int Distance(int a,ScrollRows next,int b,int limit){
         int d=0;
         int m=a*Samples,n=b*Samples;
-        for(int x=0;x<Samples;x++)d+=Math.Min(38,Math.Abs(lum[m+x]-next.lum[n+x]));
+        for(int x=0;x<Samples&&d<limit;x++)d+=Math.Min(38,Math.Abs(lum[m+x]-next.lum[n+x]));
         return d;
     }
     // Positive offsets mean the document moved up. Reject matches made only of blank rows.
     internal int Offset(ScrollRows next){
         if(next.H!=H)return int.MinValue;
-        int first=H,last=0,changes=0;
+        int first=H,last=0,changes=0,unchanged=0,detail=0;
         for(int y=0;y<H;y++){
-            if(Distance(y,next,y)>Samples){
+            bool changed=Distance(y,next,y,Samples+1)>Samples;
+            if(busy[y]>100){detail++;if(!changed)unchanged++;}
+            if(changed){
                 first=Math.Min(first,y);last=y;changes++;
             }
         }
         if(changes<Math.Max(3,H/170))return 0;
+        // A hovered link or a blinking caret is not a scroll.
+        if(changes<H/6&&unchanged>detail*.78)return 0;
         int top=0,bottom=H;
         for(int y=0;y<first;y++)if(busy[y]>120)top=y+1;
         for(int y=H-1;y>last;y--)if(busy[y]>120)bottom=y;
@@ -56,8 +63,8 @@ internal sealed class ScrollRows {
                 int index=y+d;
                 int energy=Math.Max(busy[index],next.busy[y]);
                 if(energy<45)continue;
-                int dist=Distance(index,next,y);
                 int tolerance=Math.Min(Samples*4,24+energy/5);
+                int dist=Distance(index,next,y,tolerance);
                 if(dist<tolerance) matches+=1.0-.75*dist/tolerance;
                 interesting++;
             }
@@ -75,6 +82,7 @@ internal sealed class ScrollRows {
 internal sealed class Stitcher : IDisposable {
     internal Bitmap Image;
     internal int Position;
+    internal int ViewTop {get{return Position-lowest;}}
     ScrollRows last;
     int lowest,highest;
     int height;
@@ -112,79 +120,5 @@ internal sealed class Stitcher : IDisposable {
         if(h>0)g.DrawImage(img,new Rectangle(0,target,img.Width,h),new Rectangle(0,y,img.Width,h),GraphicsUnit.Pixel);
     }
     public void Dispose(){if(Image!=null)Image.Dispose();}
-}
-internal sealed class ScrollPanel : PanelForm {
-    readonly Rectangle area;
-    readonly Timer frames=new Timer{Interval=220};
-    readonly Timer start=new Timer{Interval=300};
-    Stitcher stitch;
-    string state="正在准备，请稍候";
-    bool bad;
-    internal Bitmap Result;
-    ActionButton finish;
-    internal ScrollPanel(Rectangle area):base("滚动截图",236,324,true) {
-        this.area=area;
-        ShowInTaskbar=false;TopMost=true;StartPosition=FormStartPosition.Manual;
-        Rectangle mon=Screen.FromRectangle(area).WorkingArea;
-        int x=area.Right+D(12);
-        if(x+Width>mon.Right)x=area.Left-D(12)-Width;
-        if(x<mon.Left)x=mon.Right-Width-D(8);
-        int y=Art.Clamp(area.Top,mon.Top+D(8),mon.Bottom-Height-D(8));
-        if(area.Bottom+D(12)+Height<mon.Bottom&&new Rectangle(x,y,Width,Height).IntersectsWith(area))y=area.Bottom+D(12);
-        else if(area.Top-D(12)-Height>mon.Top&&new Rectangle(x,y,Width,Height).IntersectsWith(area))y=area.Top-D(12)-Height;
-        Location=new Point(x,y);
-        Add(Tool.Cancel,"取消",R(14,269,86,40),Close);
-        finish=Add(Tool.Ok,"完成并编辑",R(106,269,116,40),Complete);
-        finish.Primary=true;finish.Enabled=false;
-        frames.Tick+=delegate{Sample();};
-        start.Tick+=delegate{start.Stop();Sample();if(stitch!=null&&!bad)frames.Start();};
-    }
-    protected override bool ShowWithoutActivation{get{return true;}}
-    protected override void OnShown(EventArgs e){
-        base.OnShown(e);bool excluded=Native.SetWindowDisplayAffinity(Handle,0x11);
-        if(!excluded&&Bounds.IntersectsWith(area)){state="请缩小选区，留出预览位置";bad=true;Invalidate();return;}
-        start.Start();
-    }
-    void Sample(){
-        try{
-            using(Bitmap b=Native.Grab(area)) {
-                if(stitch==null){
-                    stitch=new Stitcher(b);finish.Enabled=true;bad=false;state="在原页面缓慢滚动鼠标";
-                }else{
-                    int moved=stitch.Add(b);
-                    if(moved==0&&!bad)return;
-                    bad=moved==int.MinValue;
-                    state=bad?"未对齐，请往回滚动一点":moved==0?"已回到上次拼接位置":"已拼接，继续滚动或完成";
-                }
-            }
-        }catch(Exception ex){frames.Stop();bad=true;state=ex.Message;}
-        Invalidate();
-    }
-    void Complete(){
-        if(stitch==null)return;frames.Stop();
-        if(!bad)Sample();
-        if(bad&&MessageBox.Show(this,"最近的画面未拼入。要保留预览中已拼好的部分吗？","滚动截图",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK){
-            frames.Start();return;
-        }
-        Result=stitch.Image;stitch.Image=null;Close();
-    }
-    protected override bool ProcessCmdKey(ref Message m,Keys k) {
-        if(k==Keys.Escape){Close();return true;}if(k==Keys.Enter){Complete();return true;}return base.ProcessCmdKey(ref m,k);
-    }
-    protected override void OnPaint(PaintEventArgs e){
-        Graphics g=e.Graphics;Art.Quality(g);
-        Art.Stroke(g,new Rectangle(0,0,Width-1,Height-1),D(8),Art.Border);
-        Art.Icon(g,Tool.Long,R(15,16,21,21),Art.Accent);Caption(g,"滚动截图",R(43,10,149,32),15,true);
-        Caption(g,state,R(16,42,210,28),13,false,bad?Art.Red:Art.Muted);
-        Rectangle r=R(14,78,208,146);Art.Fill(g,r,D(6),Art.Surface);
-        if(stitch!=null&&stitch.Image!=null){
-            Bitmap b=stitch.Image;float z=Math.Min((r.Width-6f)/b.Width,(r.Height-6f)/b.Height);
-            int w=Math.Max(1,(int)(b.Width*z)),h=Math.Max(1,(int)(b.Height*z));
-            g.InterpolationMode=InterpolationMode.HighQualityBilinear;
-            g.DrawImage(b,new Rectangle(r.Left+(r.Width-w)/2,r.Top+(r.Height-h)/2,w,h),new Rectangle(Point.Empty,b.Size),GraphicsUnit.Pixel);
-            Art.Label(g,b.Width+" × "+b.Height+" px",R(12,228,212,29),D(13),Art.Accent,true);
-        }
-    }
-    protected override void Dispose(bool disposing){if(disposing){frames.Dispose();start.Dispose();if(stitch!=null)stitch.Dispose();}base.Dispose(disposing);}
 }
 }

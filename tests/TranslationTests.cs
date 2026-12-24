@@ -28,6 +28,7 @@ internal partial class Tests {
                             if(en)ed.RenderSample("native-toolbar");
                             IntPtr windowHandle=ed.Handle;
                             await ed.TestTranslation(en);
+                            if(en)await ed.TestReviewFlow();
                         }
                     }
                 }catch(Exception ex){Console.WriteLine(ex);failed++;}
@@ -39,17 +40,60 @@ internal partial class Tests {
     }
 }
 internal partial class Editor {
+    internal async System.Threading.Tasks.Task TestReviewFlow(){
+        int stage=0;DateTime deadline=DateTime.UtcNow.AddSeconds(60);
+        SelectTool(Tool.Move);
+        using(Timer watch=new Timer{Interval=100}){
+            watch.Tick+=delegate{
+                ReviewWindow viewer=null;
+                foreach(Form f in Application.OpenForms)if(f is ReviewWindow)viewer=(ReviewWindow)f;
+                if(viewer==null||!viewer.Visible)return;
+                if(DateTime.UtcNow>deadline){watch.Stop();viewer.Close();return;}
+                var buttons=new List<ActionButton>();
+                foreach(Control c in viewer.Controls)if(c is ActionButton)buttons.Add((ActionButton)c);
+                if(stage==0){
+                    Tests.Verify(!Visible&&viewer.PanelOpen&&viewer.Body.Visible&&viewer.Body.Text.Length>0,"Open the viewer from editor OCR");
+                    stage=1;buttons.Find(c=>c.Glyph==Tool.Translate).PerformClick();
+                }else if(stage==1&&viewer.DisplayTranslation){
+                    Tests.Verify(!viewer.PanelOpen&&!viewer.Body.Visible,"Translated picture expands to the viewer");
+                    stage=2;buttons.Find(c=>c.Glyph==Tool.Extract).PerformClick();
+                }else if(stage==2){
+                    Tests.Verify(viewer.PanelOpen&&viewer.Body.Visible&&viewer.Body.Text.Contains(viewer.Result.Lines[0]),"Reopen text on a live translated image");
+                    stage=3;watch.Stop();buttons.Find(c=>c.Glyph==Tool.Edit).PerformClick();
+                }
+            };
+            watch.Start();ClickTool(Tool.Ocr);
+            while(working&&DateTime.UtcNow<=deadline)await System.Threading.Tasks.Task.Delay(60);
+        }
+        Tests.Verify(stage==3&&!working&&Visible&&TranslatedVisible&&!IsDisposed,"Return to editing the translated capture");
+        Hide();
+    }
     internal async System.Threading.Tasks.Task TestTranslation(bool en){
         Tests.Verify(buttons.FindIndex(z=>z.Tool==Tool.Translate)==7&&buttons.FindIndex(z=>z.Tool==Tool.Ocr)==8&&buttons.FindIndex(z=>z.Tool==Tool.Long)==9,"Reference toolbar layout");
-        Tests.Verify(!buttons.Exists(z=>z.Tool==Tool.Share),"Forwarding removed");
+        Tests.Verify(buttons.Count==16&&buttons[13].Tool==Tool.More,"Compact menu in main toolbar");
         await TranslateBox();
         if(translation==null)throw new InvalidOperationException("Translation failed: "+status);
         Console.WriteLine(sourceLines.Plain+"\n=>\n"+translation.Plain);
         Tests.Verify(translation.FromEnglish==en&&TranslatedVisible,"Automatic direction");
         Tests.Verify(Regex.IsMatch(translation.Plain,en?"[\u4e00-\u9fff]":"[a-zA-Z]{4}"),"Translation output");
         RenderSample(en?"english-chinese":"chinese-english");
-        ClickTool(Tool.Original);Tests.Verify(!TranslatedVisible,"Show original");
-        ClickTool(Tool.Original);Tests.Verify(TranslatedVisible,"Restore translation");
+        Tests.Verify(buttons.Count==16&&buttons[7].Tool==Tool.Translate&&buttons[8].Tool==Tool.Ocr,"All tools remain after translation");
+        ClickTool(Tool.Translate);Tests.Verify(!TranslatedVisible,"Show original");
+        TranslateModeKey(Keys.Space);Tests.Verify(TranslatedVisible,"Restore translation");
+        using(Bitmap sample=Images.Copy(layers.Canvas,box))
+        using(ReviewWindow reader=new ReviewWindow(sample,sourceLines)){
+            IntPtr created=reader.Handle;
+            Tests.Verify(reader.PanelOpen&&reader.Body.Text.Contains(sourceLines.Strings[0]),"Extracted original lines");
+            if(en)Tests.ViewSnapshot(reader,"viewer-ocr");
+            await reader.SwitchTranslation();
+            Tests.Verify(reader.DisplayTranslation&&!reader.PanelOpen&&reader.Result.Plain==translation.Plain,"Translate and collapse text sidebar");
+            if(en)Tests.ViewSnapshot(reader,"viewer-translation");
+            reader.TogglePanel();
+            Tests.Verify(reader.PanelOpen&&reader.Body.Text.Contains(translation.Lines[0]),"Reopen OCR on translated image");
+            if(en)Tests.ViewSnapshot(reader,"viewer-translated-ocr");
+            await reader.SwitchTranslation();
+            Tests.Verify(!reader.DisplayTranslation&&reader.Body.Text.Contains(sourceLines.Strings[0]),"Non-destructive switch to original");
+        }
         using(Bitmap img=Output()){
             foreach(Rectangle line in sourceLines.Boxes){
                 int ink=0;
@@ -57,7 +101,7 @@ internal partial class Editor {
                 Tests.Verify(ink>45,"Translated text visible in preview and file");
             }
             Tests.Verify(img.Size==box.Size,"Translation cropped correctly");
-            ClickTool(Tool.Edit);Tests.Verify(layers.CanUndo&&translation==null,"Apply translation and edit");
+            ClickTool(Tool.Box);Tests.Verify(current==Tool.Box&&layers.CanUndo&&translation==null,"Apply translation and edit");
             using(Bitmap edited=Output())Tests.Verify(Convert.ToBase64String(Recognition.Pixels(img))==Convert.ToBase64String(Recognition.Pixels(edited)),"Preview matches final output");
             ClickTool(Tool.Undo);Tests.Verify(layers.Items.Count==0,"Undo translation in one step");
         }

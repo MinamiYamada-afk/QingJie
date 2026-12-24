@@ -36,8 +36,9 @@ internal sealed class TestSwatch:Form {
     }
 }
 internal class DesktopSmoke {
-    [STAThread] static int Main(){
+    [STAThread] static int Main(string[] args){
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+        if(args.Length==1&&args[0]=="--scroll")return ScrollSmoke.Run();
         int exit=1;
         using(TestSwatch swatch=new TestSwatch())using(Timer timer=new Timer{Interval=330}){
             timer.Tick+=delegate{

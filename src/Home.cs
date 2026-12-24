@@ -8,7 +8,7 @@ using System.Diagnostics;
 
 namespace QingJie {
 internal sealed class ActionButton : Button {
-    internal Tool Glyph;internal string Detail="";internal bool Primary, Bare, Danger;
+    internal Tool Glyph;internal string Detail="";internal bool Primary, Bare, Danger, Active, Viewer;
     bool hover,pressed;
     internal ActionButton(Tool t,string label,Rectangle bounds,Action action) {
         Text=label;Glyph=t;Bounds=bounds;Cursor=Cursors.Hand;
@@ -43,8 +43,9 @@ internal sealed class ActionButton : Button {
             }
             Art.Label(g,label,new RectangleF(w-14*u-room,0,room,h),size,c,false,StringAlignment.Far);
         } else if(Text.Length==0) {
-            float n=(Bare?17:20)*u;
-            Art.Icon(g,Glyph,new RectangleF((w-n)/2,(h-n)/2,n,n),Danger&&!hover?Art.Muted:c,1.8f);
+            float n=Viewer?Math.Min(w*.67f,(Glyph==Tool.Close||Glyph==Tool.Min||Glyph==Tool.Maximize||Glyph==Tool.Restore?15:19)*u):(Bare?17:20)*u;
+            if(Viewer&&Enabled&&!(Danger&&hover))c=Active?Art.Bright:Color.FromArgb(75,75,75);
+            Art.Icon(g,Glyph,new RectangleF((w-n)/2,(h-n)/2,n,n),Danger&&!hover&&!Viewer?Art.Muted:c,Viewer?1.38f:1.8f);
         } else {
             Art.Label(g,Text,new RectangleF(0,0,w,h),13*u,c,Primary);
         }
@@ -100,11 +101,10 @@ internal sealed class Home : PanelForm {
         ActionButton close=Add(Tool.Close,"",R(294,6,32,30),ExitApp,"退出轻截");
         close.Bare=close.Danger=true;
         delay=Add(Tool.Clock,"",R(10,113,91,34),DelayMenu,"设置截图延时");delay.Bare=true;
-        Add(Tool.Folder,"",R(117,113,36,34),OpenImage,"打开图片  Ctrl + O").Bare=true;
-        Add(Tool.Paste,"",R(158,113,36,34),Paste,"从剪贴板粘贴图片  Ctrl + V").Bare=true;
-        Add(Tool.Star,"",R(199,113,36,34),Images.OpenFavorites,"本地收藏").Bare=true;
-        Add(Tool.Info,"",R(240,113,36,34),Help,"使用帮助").Bare=true;
-        Add(Tool.Settings,"",R(281,113,36,34),Settings,"快捷键与设置").Bare=true;
+        Add(Tool.Folder,"",R(119,113,40,34),OpenImage,"打开图片  Ctrl + O").Bare=true;
+        Add(Tool.Paste,"",R(172,113,40,34),Paste,"从剪贴板粘贴图片  Ctrl + V").Bare=true;
+        Add(Tool.Info,"",R(225,113,40,34),Help,"使用帮助").Bare=true;
+        Add(Tool.Settings,"",R(278,113,40,34),Settings,"快捷键与设置").Bare=true;
         RefreshControls();
         wait.Tick+=delegate {wait.Stop();Take();};
         DragEnter+=delegate(object s,DragEventArgs e){if(e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
@@ -153,20 +153,24 @@ internal sealed class Home : PanelForm {
         tray.MouseClick+=delegate(object sender,MouseEventArgs arg){if(arg.Button==MouseButtons.Left)Snap(Delay);};
         RefreshControls();
     }
+    internal Popup TrayMenu(){
+        Popup m=new Popup();
+        m.Command("开始截图",delegate{Snap(Delay);},Shortcut==Keys.None?null:Hotkeys.Format(Shortcut).Replace(" + ","+"),glyph:Tool.Capture);
+        m.Command("截图翻译",delegate{Snap(Delay,true);},glyph:Tool.Translate);
+        m.Command("延时截图",delegate{Snap(3);},"3 秒",glyph:Tool.Clock);
+        m.Divide();
+        m.Command("打开轻截",ShowHome,glyph:Tool.Full);
+        m.Command("设置",delegate{ShowHome();Settings();},glyph:Tool.Settings);
+        m.Divide();m.Command("退出轻截",ExitApp,glyph:Tool.Close);
+        return m;
+    }
     void RefreshControls(){
-        capture.Detail=active?Hotkeys.Format(Shortcut):Shortcut==Keys.None?"仅用鼠标":"快捷键被占用";
+        capture.Detail=Shortcut==Keys.None?"仅用鼠标":Hotkeys.Format(Shortcut);
         capture.Text=Delay>0?"延时截图":"截图";capture.Invalidate();
         delay.Text=Delay==0?"无延时  ▾":Delay+" 秒后  ▾";
         if(tray!=null){
             tray.Text="轻截  ·  "+(active?Hotkeys.Format(Shortcut):"点击截图");
-            ContextMenuStrip m=Images.Menu();
-            Images.Add(m,"开始截图    "+(active?Hotkeys.Format(Shortcut):""),delegate{Snap(Delay);});
-            Images.Add(m,"截图翻译",delegate{Snap(Delay,true);});
-            Images.Add(m,"延时 3 秒截图",delegate{Snap(3);});
-            Images.Add(m,"打开轻截",ShowHome);
-            Images.Add(m,"本地收藏",Images.OpenFavorites);
-            Images.Add(m,"设置",delegate{ShowHome();Settings();});
-            m.Items.Add(new ToolStripSeparator());Images.Add(m,"退出轻截",ExitApp);
+            Popup m=TrayMenu();
             if(tray.ContextMenuStrip!=null)tray.ContextMenuStrip.Dispose();tray.ContextMenuStrip=m;
         }
         Invalidate();
@@ -189,16 +193,15 @@ internal sealed class Home : PanelForm {
         base.WndProc(ref m);
     }
     void DelayMenu(){
-        ContextMenuStrip m=Images.Menu();
+        Popup m=new Popup();
         foreach(int sec in new int[]{0,2,5,10}){
-            int val=sec;Images.Add(m,(Delay==sec?"✓  ":"    ")+(sec==0?"无延时":sec+" 秒后截图"),delegate{
+            int val=sec;m.Command(sec==0?"无延时":sec+" 秒后截图",delegate{
                 Delay=val;
                 try{SavePrefs(Shortcut,HideWindow);}catch(Exception ex){Images.Error(this,ex);}
                 RefreshControls();
-            });
+            },glyph:Delay==sec?Tool.Tick:Tool.Clock);
         }
-        m.Closed+=delegate{BeginInvoke(new Action(m.Dispose));};
-        m.Show(delay,new Point(0,delay.Height));
+        m.OpenAt(this,delay.Bounds,false);
     }
     internal void ShowHome(){
         if(busy||exiting)return;
@@ -214,8 +217,17 @@ internal sealed class Home : PanelForm {
         }
     }
     void Help(){
-        string text="轻截    1.0    ·    Windows 独立版\r\n\r\n拖动框选，或单击选中窗口。Ctrl + A 选中当前屏幕。框选前按 Ctrl + C 复制颜色值。\r\n\r\n拖动手柄裁剪，方向键微调。按住 Shift 画正方形、正圆或直线。用选择工具拖动标注，双击文字可修改，Delete 删除选中标注。\r\n\r\nCtrl + Z 撤销，Ctrl + Y 重做。Ctrl + S 另存，Ctrl + T 置顶，双击或回车复制，右键退一步，Esc 取消。\r\n\r\n长截图时框住滚动内容，在原页面慢慢向下或向上滚动。避开固定栏、视频与悬浮按钮。完成后可继续裁剪和标注。\r\n\r\n所有识别都在本机完成。一键打码根据画面估计头像、昵称和敏感号码，请检查结果，必要时用实色遮挡补全。\r\n\r\n二维码识别使用 ZXing.Net 0.16.11，Michael Jahn 与 ZXing 作者，Apache 2.0。\r\n\r\n";
-        text=text.Replace("1.0    ·","1.2    ·").Replace("拖动框选，","在「设置」点快捷键框，直接按下组合键或 F8 等功能键。按退格键可清空，点「保存」生效。\r\n\r\n点击主窗口的「翻译」直接框选中英文，或在截图后点击文字工具右侧的「文/A」。空格可在译文和原文间切换。Ctrl + Shift + C 复制译文。\r\n\r\n点「…」可选移动、序号、荧光笔、一键打码和二维码。按 V 返回选择工具。\r\n\r\n拖动框选，");
+        string text="轻截    1.4    ·    Windows 独立版\r\n\r\n"+
+            "在「设置」点快捷键框，直接按下组合键或 F8 等功能键。按退格键可清空，点「保存」生效。\r\n\r\n"+
+            "拖动框选，或单击选中窗口。Ctrl + A 选中当前屏幕。框选前按 Ctrl + C 复制颜色值。\r\n\r\n"+
+            "长截图  框选滚动内容，按 L 或点上下箭头。在选区内滚动，侧边预览会跟随拼接。按 E 继续编辑，Ctrl + S 保存，回车复制，Esc 取消。画面未对齐时往回滚动一点。\r\n\r\n"+
+            "点主窗口的「翻译」框选中英文，或在截图后点文字工具右侧的「文/A」。空格切换译文和原文，Ctrl + Shift + C 复制译文。\r\n\r\n"+
+            "Ctrl + R 提取文字，右边可选取或校对。点翻译在图片中查看译文，再点提取文字可复制译文。\r\n\r\n"+
+            "按 E 选表情。「…」包含一键打码、识别二维码、标注和选区工具。按 V 返回选择工具。\r\n\r\n"+
+            "拖动手柄裁剪，方向键微调。按住 Shift 画正方形、正圆或直线。用选择工具拖动标注，双击文字可修改，Delete 删除选中标注。\r\n\r\n"+
+            "Ctrl + Z 撤销，Ctrl + Y 重做。Ctrl + S 另存，Ctrl + T 置顶，双击或回车复制，右键退一步，Esc 取消。\r\n\r\n"+
+            "所有识别都在本机完成。一键打码根据画面估计头像、昵称和敏感号码，请检查结果，必要时用实色遮挡补全。\r\n\r\n"+
+            "二维码识别使用 ZXing.Net 0.16.11，Michael Jahn 与 ZXing 作者，Apache 2.0。\r\n\r\n";
         foreach(string file in new[]{"Notices.txt","Apache.txt","MPL-2.0.txt","WebView2-LICENSE.txt","WebView2-NOTICE.txt"})
             using(StreamReader reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(file)))text+="\r\n\r\n"+reader.ReadToEnd().Replace("\r\n","\n").Replace("\n","\r\n");
         using(Readout form=new Readout("使用帮助",text,true))form.ShowDialog(this);
@@ -260,27 +272,12 @@ internal sealed class Home : PanelForm {
             ed.FormClosed+=delegate{
                 busy=false;
                 if(exiting)return;
-                Rectangle? scroll=ed.ScrollArea;
-                if(scroll.HasValue)StartScroll(scroll.Value);
+                if(ed.LongImage!=null)EditImage(ed.LongImage);
                 else if(ed.Pinned!=null)ShowPin(ed.Pinned,ed.PinLocation);
                 else if(restoreOnCancel&&!ed.Finished)BeginInvoke(new Action(ShowHome));
             };
             ed.Show();ed.Activate();Native.SetForegroundWindow(ed.Handle);
         }catch{busy=false;frame.Dispose();throw;}
-    }
-    void StartScroll(Rectangle area){
-        busy=true;
-        BeginInvoke(new Action(delegate{
-            try{
-                ScrollPanel s=new ScrollPanel(area);
-                s.FormClosed+=delegate{
-                    busy=false;if(exiting)return;
-                    if(s.Result!=null)EditImage(s.Result);
-                    else if(restoreOnCancel)BeginInvoke(new Action(ShowHome));
-                };
-                s.Show();
-            }catch(Exception ex){busy=false;ShowHome();Images.Error(this,ex);}
-        }));
     }
     void ShowPin(Bitmap bmp,Point location) {
         Pinned p=new Pinned(bmp,location);

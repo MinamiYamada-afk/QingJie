@@ -47,7 +47,7 @@ internal sealed class Readout : PanelForm {
         body.Select(0,0);
         if(!help) {
             convert=Add(Tool.Translate,"离线翻译",R(15,368,95,42),ConvertText,"中英互译，可先选中文字");
-            Add(Tool.Share,"网页翻译",R(114,368,93,42),delegate{Web("https://www.bing.com/translator","必应翻译");});
+            Add(Tool.Translate,"网页翻译",R(114,368,93,42),delegate{Web("https://www.bing.com/translator","必应翻译");});
             Add(Tool.Save,"另存文本",R(211,368,91,42),delegate{
                 using(SaveFileDialog d=new SaveFileDialog{Filter="文本|*.txt",FileName=Images.Stamp,DefaultExt="txt"})
                     if(d.ShowDialog(this)==DialogResult.OK)File.WriteAllText(d.FileName,body.Text,System.Text.Encoding.UTF8);
@@ -107,17 +107,16 @@ internal sealed class Pinned : Form {
         zoom=Math.Min(1,Math.Min((monitor.Width-4f)/img.Width,(monitor.Height-4f)/img.Height));
         Location=position;ResizeTo(zoom,Point.Empty);
         Cursor=Cursors.SizeAll;
-        ContextMenuStrip m=Images.Menu();
-        Images.Add(m,"复制图片     Ctrl+C",delegate{Images.Clip(img);});
-        Images.Add(m,"另存为       Ctrl+S",delegate{Images.Save(this,img);});
-        Images.Add(m,"继续编辑",delegate{if(Edit!=null)Edit(Images.Copy(img));});
-        Images.Add(m,"本地收藏",delegate{Images.Favorite(img);});
-        m.Items.Add(new ToolStripSeparator());
-        Images.Add(m,"原始大小     1",delegate{ResizeTo(1,Point.Empty);});
-        Images.Add(m,"切换置顶",delegate{TopMost=!TopMost;});
-        Images.Add(m,"透明度 100%",delegate{Opacity=1;});Images.Add(m,"透明度 70%",delegate{Opacity=.70;});Images.Add(m,"透明度 40%",delegate{Opacity=.40;});
-        m.Items.Add(new ToolStripSeparator());
-        Images.Add(m,"关闭贴图     Esc",Close);ContextMenuStrip=m;
+        Popup m=new Popup();
+        m.Command("复制图片",delegate{Images.Clip(img);},"Ctrl+C",glyph:Tool.CopyText);
+        m.Command("另存为",delegate{Images.Save(this,img);},"Ctrl+S",glyph:Tool.Save);
+        m.Command("继续编辑",delegate{if(Edit!=null)Edit(Images.Copy(img));},glyph:Tool.Edit);
+        m.Divide();
+        m.Command("原始大小",delegate{ResizeTo(1,Point.Empty);},"1",glyph:Tool.ActualSize);
+        m.Command("切换置顶",delegate{TopMost=!TopMost;},glyph:Tool.Pin);
+        Popup opacity=m.Group("透明度",Tool.Oval);
+        foreach(int value in new[]{100,70,40})opacity.Command(value+"%",delegate{Opacity=value/100.0;});
+        m.Divide();m.Command("关闭贴图",Close,"Esc",glyph:Tool.Close);ContextMenuStrip=m;
     }
     void ResizeTo(float newZoom,Point at){
         Rectangle m=Screen.FromPoint(Location).WorkingArea;

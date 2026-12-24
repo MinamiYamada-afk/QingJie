@@ -8,7 +8,6 @@ namespace QingJie {
 internal partial class Editor : Form {
     internal Bitmap Pinned;
     internal Point PinLocation;
-    internal Rectangle? ScrollArea;
     internal bool Finished;
     readonly Rectangle desk,full;
     readonly bool live;
@@ -33,7 +32,8 @@ internal partial class Editor : Form {
     static readonly Keys[] letters={Keys.V,Keys.R,Keys.O,Keys.E,Keys.A,Keys.B,Keys.H,Keys.M,Keys.T,Keys.N};
     internal Editor(Bitmap bitmap,Rectangle screen,List<Rectangle> candidates) {
         live=candidates!=null;windows=candidates;desk=screen;full=new Rectangle(Point.Empty,bitmap.Size);
-        layers=new Layers(bitmap);
+        layers=new Layers(bitmap);modes[(int)Tool.Face]=Stickers.First;
+        progress.Tick+=delegate{Invalidate(Art.ProgressArea(View(box),units));};
         Text=live?"轻截 · 截图":"轻截 · 编辑";Icon=Images.AppIcon;
         AutoScaleMode=AutoScaleMode.None;ShowInTaskbar=false;KeyPreview=true;
         FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;TopMost=true;
@@ -71,6 +71,7 @@ internal partial class Editor : Form {
     protected override void OnPaintBackground(PaintEventArgs e){}
     protected override void OnPaint(PaintEventArgs e) {
         Graphics g=e.Graphics;
+        if(scrolling){DrawScroll(g);return;}
         g.Clear(BackColor);
         if(zoom==1)g.DrawImageUnscaled(layers.Canvas,origin);
         else {
@@ -84,7 +85,7 @@ internal partial class Editor : Form {
             draft.Draw(g,layers.Canvas);g.Restore(state);
         }
         if(!chosen||box!=full||live) {
-            using(Brush veil=new SolidBrush(Color.FromArgb(100,8,15,18))) {
+            using(Brush veil=new SolidBrush(Color.FromArgb(135,0,0,0))) {
                 GraphicsState state=g.Save();
                 if(!r.IsEmpty)g.ExcludeClip(r);g.FillRectangle(veil,ClientRectangle);g.Restore(state);
             }
@@ -92,26 +93,28 @@ internal partial class Editor : Form {
         if(r.Width>0&&r.Height>0){
             g.SmoothingMode=SmoothingMode.None;g.PixelOffsetMode=PixelOffsetMode.Default;
             using(Pen p=new Pen(Art.Bright,Math.Max(2,D(1.5f))))g.DrawRectangle(p,r.X,r.Y,r.Width-1,r.Height-1);
-            if(chosen&&translation==null&&drag!=Dragging.Draw&&drag!=Dragging.Mark){
+            if(chosen&&translation==null&&drag!=Dragging.Draw&&drag!=Dragging.Mark&&marked<0&&current==Tool.Move){
                 foreach(Point pt in Handles(r)) {
                     Rectangle knob=new Rectangle(pt.X-D(3),pt.Y-D(3),D(7),D(7));
                     using(Brush b=new SolidBrush(Art.Accent))g.FillRectangle(b,knob);
                     g.DrawRectangle(Pens.White,knob);
                 }
             }
-            if(marked>=0&&marked<layers.Items.Count&&draft==null){
-                Rectangle mark=View(layers.Items[marked].Bounds);mark.Inflate(D(4),D(4));
-                using(Pen pen=new Pen(Art.Accent,D(1))){pen.DashStyle=DashStyle.Dash;g.DrawRectangle(pen,mark);}
-            }
+            if(marked>=0&&marked<layers.Items.Count)DrawGrips(g,draft??layers.Items[marked]);
             Art.Quality(g);
             string size=box.Width+" × "+box.Height+(!live?"    "+Math.Round(zoom*100,1)+"%":"");
             Rectangle m=Monitor(chosen?toolOrigin:mouse);int w=D(live?118:182);
-            int y=r.Y-D(33);if(y<m.Top)y=Math.Max(m.Top+D(5),r.Y+D(8));
-            Rectangle label=new Rectangle(Art.Clamp(r.X,m.Left+3,m.Right-w-3),y,w,D(26));
-            if(!label.IntersectsWith(tools))Badge(g,size,label);
+            int y=r.Y-D(21);
+            bool inside=y<m.Top;
+            Rectangle label=new Rectangle(Art.Clamp(r.X+D(6),m.Left+3,m.Right-w-3),inside?m.Top+D(7):y,w,D(18));
+            if(!label.IntersectsWith(tools)){
+                if(inside)Art.Fill(g,label,D(4),Color.FromArgb(150,0,0,0));
+                Art.Label(g,size,label,D(12),Color.White,false,inside?StringAlignment.Center:StringAlignment.Near);
+            }
         }
         if(chosen&&drag==Dragging.None)DrawToolbar(g);
         if(live&&(!chosen||drag==Dragging.Resize))Magnifier(g);
+        if(progress.Enabled)Art.Progress(g,r,units,runningTool==Tool.Translate?"翻译中":"提取中");
         if(!live&&translation==null&&origin.Y>D(51)&&drag==Dragging.None&&status=="")
             Art.Label(g,"滚轮缩放或浏览长图    ·    空格拖动平移    ·    拖动边框裁剪",new Rectangle(0,D(7),Width,D(31)),D(13),Color.FromArgb(209,224,225));
         if(status.Length!=0){
@@ -125,26 +128,29 @@ internal partial class Editor : Form {
         return "#"+(layers.Canvas.GetPixel(p.X,p.Y).ToArgb()&0xFFFFFF).ToString("X6");
     }
     void Magnifier(Graphics g){
-        Rectangle screen=Monitor(mouse);int w=D(173),h=D(170),x=mouse.X+D(25),y=mouse.Y+D(26);
-        if(x+w>screen.Right-D(8))x=mouse.X-D(25)-w;
-        if(y+h>screen.Bottom-D(8))y=mouse.Y-D(25)-h;
-        Rectangle panel=new Rectangle(x,y,w,h);Art.Quality(g);Art.Fill(g,panel,D(8),Color.FromArgb(245,23,30,33));
-        int scale=Math.Max(4,D(7));
-        int cx=x+w/2,cy=y+D(45);
-        Rectangle crop=new Rectangle(cx-21*scale/2,cy-11*scale/2,21*scale,11*scale);
+        Rectangle screen=Monitor(mouse);int w=D(136),h=w+D(69),x=mouse.X+D(14),y=mouse.Y+D(14);
+        if(x+w>screen.Right-D(8))x=mouse.X-D(14)-w;
+        if(y+h>screen.Bottom-D(8))y=mouse.Y-D(14)-h;
+        Rectangle panel=new Rectangle(x,y,w,h);Art.Quality(g);Panel(g,panel);
+        int scale=Math.Max(4,D(7)),cx=x+w/2,cy=y+w/2;
+        Rectangle crop=new Rectangle(cx-21*scale/2,cy-21*scale/2,21*scale,21*scale);
         GraphicsState s=g.Save();
+        using(GraphicsPath path=Art.Rounded(panel,D(7)))g.SetClip(path,CombineMode.Intersect);
+        g.SetClip(new Rectangle(x,y,w,w),CombineMode.Intersect);
         g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;
-        g.DrawImage(layers.Canvas,crop,new Rectangle(mouse.X-10,mouse.Y-5,21,11),GraphicsUnit.Pixel);
-        g.Restore(s);
+        g.DrawImage(layers.Canvas,crop,new Rectangle(mouse.X-10,mouse.Y-10,21,21),GraphicsUnit.Pixel);
+        g.SmoothingMode=SmoothingMode.None;
         using(Pen pen=new Pen(Art.Bright,Math.Max(1,D(1)))){
-            g.DrawLine(pen,crop.Left,cy,cx-scale,cy);g.DrawLine(pen,cx+scale,cy,crop.Right,cy);
-            g.DrawLine(pen,cx,crop.Top,cx,cy-scale);g.DrawLine(pen,cx,cy+scale,cx,crop.Bottom);
-            g.DrawRectangle(pen,cx-scale/2,cy-scale/2,scale,scale);
+            g.DrawLine(pen,x,cy,x+w,cy);g.DrawLine(pen,cx,y,cx,y+w);
         }
-        Art.Label(g,"("+ (mouse.X+desk.X)+", "+(mouse.Y+desk.Y)+")",new Rectangle(x,y+D(87),w,D(20)),D(13),Color.White);
-        string code=HexAt(mouse);Art.Fill(g,new Rectangle(x+D(43),y+D(114),D(15),D(15)),D(3),ColorTranslator.FromHtml(code));
-        Art.Label(g,code,new Rectangle(x+D(25),y+D(107),w,D(28)),D(14),Color.White,true);
-        Art.Label(g,"Ctrl + C  复制色值",new Rectangle(x,y+D(137),w,D(23)),D(12),Color.FromArgb(196,209,212));
+        g.Restore(s);
+        string[] values={(mouse.X+desk.X)+", "+(mouse.Y+desk.Y),HexAt(mouse)};
+        for(int i=0;i<2;i++){
+            Rectangle row=new Rectangle(x+D(8),y+w+D(3+i*20),w-D(16),D(19));
+            Art.Label(g,i==0?"坐标":"色值",row,D(12),Art.Muted,false,StringAlignment.Near);
+            Art.Label(g,values[i],row,D(12),Art.Ink,false,StringAlignment.Far);
+        }
+        Art.Label(g,"按 Ctrl+C 复制色值",new Rectangle(x,y+h-D(26),w,D(22)),D(11),Color.Gray);
     }
     static Point[] Handles(Rectangle r){
         int x=r.Left,y=r.Top,u=r.Right,v=r.Bottom,c=x+r.Width/2,d=y+r.Height/2;
@@ -163,6 +169,13 @@ internal partial class Editor : Form {
         if(!chosen){Cursor=Cursors.Cross;return;}
         if(InBar(p)){ButtonZone b=FindButton(p);Cursor=b!=null&&!b.Disabled?Cursors.Hand:Cursors.Default;return;}
         if(translation!=null){Cursor=Cursors.Default;return;}
+        int grip=GripAt(p);
+        if(grip>=0){
+            Mark target=layers.Items[marked];
+            Cursor=EndHandles(target)?Cursors.Cross:new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE}[(target.Kind==Tool.Face?grip*2:grip)%4];
+            return;
+        }
+        if(DirectMark(ToImage(p))>=0){Cursor=Cursors.SizeAll;return;}
         int n=OnHandle(p);
         if(n>=0){Cursor=new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE}[n%4];return;}
         Cursor=!View(box).Contains(p)?Cursors.Cross:current==Tool.Move?Cursors.SizeAll:current==Tool.Text?Cursors.IBeam:Cursors.Cross;
@@ -173,9 +186,15 @@ internal partial class Editor : Form {
     protected override void OnMouseDown(MouseEventArgs e) {
         if(working||drag!=Dragging.None)return;
         mouse=e.Location;
+        if(scrolling){
+            if(e.Button==MouseButtons.Right)Do(Tool.Cancel);
+            else if(e.Button==MouseButtons.Left)Press(FindButton(mouse));
+            return;
+        }
         if(e.Button==MouseButtons.Right){Back();return;}
         if(e.Button!=MouseButtons.Left&&e.Button!=MouseButtons.Middle)return;
         if(chosen&&InBar(mouse)){Press(FindButton(mouse));return;}
+        if(facesExpanded){FoldFaces();return;}
         if(translation!=null){
             if(e.Clicks>1&&View(box).Contains(mouse)&&!CorrectTranslation(ToImage(mouse)))Do(Tool.Ok);
             return;
@@ -185,21 +204,23 @@ internal partial class Editor : Form {
         down=e.Location;start=Limit(ToImage(mouse),full);before=box;oldOrigin=origin;
         if(!live&&(e.Button==MouseButtons.Middle||space)){drag=Dragging.Pan;Capture=true;return;}
         if(e.Button!=MouseButtons.Left)return;
-        if(chosen&&e.Clicks>1&&box.Contains(start)){
+        if(chosen&&e.Clicks>1&&box.Contains(start)&&GripAt(mouse)<0){
             int i=MarkAt(start);
             if(i>=0&&layers.Items[i].Kind==Tool.Text)TextAt(layers.Items[i].A,i);
             else Do(Tool.Ok);
             return;
         }
-        marked=-1;handle=chosen?OnHandle(mouse):-1;
+        int grip=chosen?GripAt(mouse):-1;
+        int hit=grip>=0?marked:chosen?DirectMark(start):-1;
+        handle=chosen?OnHandle(mouse):-1;
+        if(hit>=0&&(grip>=0||handle<0)){StartMark(hit,grip);Capture=true;Invalidate();return;}
+        marked=-1;
         if(handle!=-1){drag=Dragging.Resize;}
         else if(!chosen||!box.Contains(start)){
             if(!live&&!View(full).Contains(mouse))return;
             chosen=false;drag=Dragging.Choose;box=Rectangle.Empty;LayoutBar();
         }else if(current==Tool.Move){
-            marked=MarkAt(start);
-            if(marked>=0){drag=Dragging.Mark;draft=layers.Items[marked].Clone();layers.Render(marked);}
-            else drag=Dragging.Move;
+            drag=Dragging.Move;
         }else if(current==Tool.Text){
             if(!wasText)TextAt(start,-1);return;
         }else{
@@ -226,7 +247,7 @@ internal partial class Editor : Form {
             box=Mark.Span(fixedPt,p);break;
         case Dragging.Move:MoveBox(dx,dy,before);break;
         case Dragging.Mark:
-            draft=layers.Items[marked].Clone();draft.Translate(dx,dy);break;
+            DragMark(p,dx,dy);break;
         case Dragging.Draw:
             p=Limit(p,box);
             bool shift=(ModifierKeys&Keys.Shift)!=0;
@@ -247,6 +268,14 @@ internal partial class Editor : Form {
     }
     protected override void OnMouseMove(MouseEventArgs e){
         if(working)return;
+        if(scrolling){
+            bool inPreview=preview.Contains(mouse);
+            mouse=e.Location;ButtonZone last=hoverButton;TrackTip(mouse);
+            Cursor=hoverButton==null?Cursors.Default:Cursors.Hand;
+            if(hoverButton!=last){Invalidate(tools);Invalidate(scrollLayout.Hint);}
+            if(inPreview!=preview.Contains(mouse))Invalidate(preview);
+            return;
+        }
         mouse=e.Location;
         if(drag!=Dragging.None)DragMove(mouse);
         else {
@@ -254,6 +283,13 @@ internal partial class Editor : Form {
             TrackTip(mouse);CursorAt(mouse);
         }
         Invalidate();
+    }
+    protected override void OnMouseLeave(EventArgs e){
+        if(scrolling){
+            hoverTimer.Stop();hoverButton=null;hoverReady=false;mouse=new Point(-1,-1);
+            Invalidate(tools);Invalidate(scrollLayout.Hint);if(!preview.IsEmpty)Invalidate(preview);
+        }
+        base.OnMouseLeave(e);
     }
     protected override void OnMouseUp(MouseEventArgs e) {
         if(drag==Dragging.None||working)return;
@@ -263,7 +299,10 @@ internal partial class Editor : Form {
             chosen=true;
         }else if(drag==Dragging.Resize &&(box.Width<2||box.Height<2))box=before;
         else if(drag==Dragging.Draw){
-            if(draft.A!=draft.B||draft.Path.Count>0||current==Tool.Face||current==Tool.Step)layers.Change(draft);
+            if(BoxHandles(draft)?draft.A.X!=draft.B.X&&draft.A.Y!=draft.B.Y:draft.A!=draft.B||draft.Path.Count>0||current==Tool.Face||current==Tool.Step){
+                layers.Change(draft);
+                if(Adjustable(draft))marked=layers.Items.Count-1;
+            }
         }else if(drag==Dragging.Mark){
             if(mouse!=down)layers.Change(draft,marked);else layers.Render();
         }
@@ -284,6 +323,17 @@ internal partial class Editor : Form {
         origin.X=Art.Clamp(origin.X,D(18)-x,Width-D(18));origin.Y=Art.Clamp(origin.Y,D(18)-y,Height-D(18));
     }
     protected override void OnMouseWheel(MouseEventArgs e){
+        if(scrolling){
+            // If inactive-window scrolling is off, Windows sends the wheel to the focused overlay.
+            if(box.Contains(e.Location)){
+                Point point=PointToScreen(e.Location);
+                IntPtr wnd=Native.WindowFromPoint(point);
+                if(wnd!=IntPtr.Zero&&wnd!=Handle)
+                    Native.PostMessage(wnd,0x020A,(IntPtr)(e.Delta<<16),(IntPtr)((point.X&65535)|(point.Y<<16)));
+            }
+            return;
+        }
+        if(facesExpanded&&palette.Contains(e.Location)){ScrollFaces(e.Delta>0?-1:1);return;}
         if(live||working||drag!=Dragging.None||editor!=null)return;
         if((ModifierKeys&Keys.Control)==0&&full.Height*zoom>Height-D(155)){
             origin.Y=Art.Clamp(origin.Y+e.Delta,Height-D(139)-(int)(full.Height*zoom),D(50));
@@ -294,7 +344,8 @@ internal partial class Editor : Form {
         ConstrainOrigin();LayoutBar();Invalidate();
     }
     protected override void Dispose(bool disposing){
-        if(disposing){if(translated!=null)translated.Dispose();layers.Dispose();noticeTimer.Dispose();hoverTimer.Dispose();}
+        if(disposing){progress.Dispose();scrollTimer.Dispose();if(stitch!=null)stitch.Dispose();
+            if(translated!=null)translated.Dispose();layers.Dispose();noticeTimer.Dispose();hoverTimer.Dispose();}
         base.Dispose(disposing);
     }
 }

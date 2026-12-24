@@ -6,3 +6,7 @@
 - [Mozilla Firefox Translations 语言模型](https://github.com/mozilla/firefox-translations-models) 使用英语到简体中文 2.2 和简体中文到英语 2.1。原始文件来自 [Mozilla Remote Settings](https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/translations-models/records)，各文件版本、附件路径和校验值见 [模型清单](lib/models.json)。见 [MPL 2.0](lib/MPL-2.0.txt)。
 
 上游工程与源码可通过以上链接获取。各组件的原始许可和声明保留在 lib 目录，应用内帮助也提供许可文本。
+
+## 表情素材
+
+内置的 109 张 128 × 128 透明表情图来自腾讯桌面客户端 4.1.7.33。轻截使用其中的静态图片，未包含客户端程序。表情素材的权利归原权利人所有，本项目没有附带这些图片的再分发授权文件。
