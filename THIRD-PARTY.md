@@ -1,0 +1,8 @@
+# 轻截所用的第三方组件
+
+- [ZXing.Net 0.16.11](https://www.nuget.org/packages/ZXing.Net/0.16.11) 用于本地识别二维码。原始 net48 程序集来自 Michael Jahn 和 ZXing 贡献者。见 [Apache 2.0](lib/Apache-2.0.txt)。
+- [Microsoft.Web.WebView2 1.0.2903.40](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40) 提供 net462 管理程序集和 x64 加载器。见 [许可](lib/WebView2-LICENSE.txt) 和 [声明](lib/WebView2-NOTICE.txt)。运行时使用系统的 Microsoft Edge WebView2。
+- [Bergamot Translator 0.4.9](https://www.npmjs.com/package/@browsermt/bergamot-translator/v/0.4.9) 的 worker 脚本与 WebAssembly 文件来自 [BrowserMT 项目](https://github.com/browsermt/bergamot-translator)，保留原始文件。见 [MPL 2.0](lib/MPL-2.0.txt)。
+- [Mozilla Firefox Translations 语言模型](https://github.com/mozilla/firefox-translations-models) 使用英语到简体中文 2.2 和简体中文到英语 2.1。原始文件来自 [Mozilla Remote Settings](https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/translations-models/records)，各文件版本、附件路径和校验值见 [模型清单](lib/models.json)。见 [MPL 2.0](lib/MPL-2.0.txt)。
+
+上游工程与源码可通过以上链接获取。各组件的原始许可和声明保留在 lib 目录，应用内帮助也提供许可文本。

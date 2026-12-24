@@ -1,0 +1,12 @@
+/build/
+/release/*.exe
+/release/*.zip
+/lib/translate/
+/*.zip
+*.user
+*.pdb
+*.log
+.vs/
+Thumbs.db
+Desktop.ini
+
