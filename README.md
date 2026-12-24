@@ -2,9 +2,9 @@
 
 Windows 10 / 11 x64 的独立截图工具，支持中英离线翻译、标注、滚动截图、桌面贴图、文字提取和二维码识别。无需登录。
 
-[下载便携版](https://github.com/MinamiYamada-afk/QingJie/releases/latest) · [使用说明](release/使用说明.txt) · [第三方组件](THIRD-PARTY.md)
+[下载便携版 ZIP](https://github.com/MinamiYamada-afk/QingJie/archive/refs/tags/portable-v1.1.0.zip) · [发行说明](https://github.com/MinamiYamada-afk/QingJie/releases/latest) · [使用说明](release/使用说明.txt) · [第三方组件](THIRD-PARTY.md)
 
-解压并双击轻截.exe，按 **Ctrl + Alt + X** 开始截图。点主窗口的「翻译」框选文字，或在普通截图中点击 T 右侧的「文 / A」。也可以按 **Ctrl + Shift + T**。点击「看原文」或按空格切换，双击译文可逐行校对。对勾复制当前图片，**Ctrl + Shift + C** 复制纯文字。
+完整解压，保留同目录中的语言模型，双击轻截.exe。按 **Ctrl + Alt + X** 开始截图。点主窗口的「翻译」框选文字，或在普通截图中点击 T 右侧的「文 / A」。也可以按 **Ctrl + Shift + T**。点击「看原文」或按空格切换，双击译文可逐行校对。对勾复制当前图片，**Ctrl + Shift + C** 复制纯文字。
 
 ![主窗口](主窗口.png)
 
@@ -24,7 +24,7 @@ Windows 10 / 11 x64 的独立截图工具，支持中英离线翻译、标注、
 .\build.ps1 -Test
 ~~~
 
-程序输出到 release，临时构建文件和合成图测试输出到 build。测试使用 Windows 简体中文 OCR 语言包。重复构建前请退出当前目录的轻截程序。构建会校验语言模型，测试只用合成样图和内存中的剪贴板格式，不往系统剪贴板写数据。
+默认将所有模型嵌入单文件程序并输出到 release。运行 .\build.ps1 -Portable 会在 build\portable 生成 GitHub 便携版，模型以相邻文件的形式分发。临时构建文件和合成图测试输出到 build。测试使用 Windows 简体中文 OCR 语言包。重复构建前请退出当前目录的轻截程序。构建会校验语言模型，测试只用合成样图和内存中的剪贴板格式，不往系统剪贴板写数据。
 
 如需验证双向翻译，在正常的 Windows 桌面会话中运行以下测试。
 
@@ -46,6 +46,6 @@ Windows 10 / 11 x64 的独立截图工具，支持中英离线翻译、标注、
 - src 包含 WinForms 界面、选区、图层、长图拼接、离线翻译、文字识别和程序清单。
 - tests 包含图标构建工具、合成样图测试和可选的桌面取屏测试。
 - lib 包含 ZXing.Net、WebView2 SDK 运行组件、Bergamot 引擎、双向语言模型及许可原文。
-- release 包含使用说明和第三方声明。构建后生成单文件轻截.exe，已编译的版本单独存放在 GitHub Releases。
+- release 包含使用说明和第三方声明。默认构建后生成单文件轻截.exe，GitHub 便携版放在 portable-v1.1.0 标签下。
 
 ZXing.Net 作者为 Michael Jahn 和 ZXing 贡献者，程序集未经修改。原始 NuGet 包 SHA-256 为 7D39234D668E558B3D374D18116ED57021D7C0DF482801F1E1DB4F1DB9314EC3。

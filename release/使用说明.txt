@@ -56,7 +56,7 @@ Ctrl + Z 撤销，Ctrl + Y 或 Ctrl + Shift + Z 重做。
 设置保存在 %LOCALAPPDATA%\QingJie\settings.ini
 本地收藏保存在 %LOCALAPPDATA%\QingJie\收藏
 离线引擎和语言模型按需展开到 %LOCALAPPDATA%\QingJie\Translator-1.1，WebView2 的独立运行目录也在 %LOCALAPPDATA%\QingJie 下。请给语言模型和运行时缓存预留约 300 MB 空间。
-退出后可以移动或删除程序。清理上述个人目录前请先备份收藏。
+GitHub 便携版需解压整个文件夹，并保留轻截.exe 同目录的 .bin 和 .spm 文件。单文件版已内置全部模型，可单独移动。退出后可以移动或删除程序。清理上述个人目录前请先备份收藏。
 
 已知限制
 
