@@ -14,6 +14,7 @@ internal sealed class Mark {
     internal int Width=3,Mode,Number;
     internal string Content="";
     internal Size Measured;
+    internal Rectangle TranslatedText;
     internal static Rectangle Span(Point a,Point b){
         return Rectangle.FromLTRB(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Max(a.X,b.X),Math.Max(a.Y,b.Y));
     }
@@ -74,7 +75,9 @@ internal sealed class Mark {
                         float sx=Math.Min(1,(Width-1f)/Math.Max(measured.Width,1));
                         GraphicsState state=g.Save();
                         float sy=Math.Max(.68f,sx);
-                        g.TranslateTransform(r.Left,r.Top+(r.Height-measured.Height*sy)/2f);
+                        float top=r.Top+(r.Height-measured.Height*sy)/2f;
+                        TranslatedText=Rectangle.Ceiling(new RectangleF(r.Left,top,measured.Width*sx,measured.Height*sy));
+                        g.TranslateTransform(r.Left,top);
                         g.ScaleTransform(sx,sy);
                         g.DrawString(Content,f,fill,PointF.Empty,fmt);
                         g.Restore(state);

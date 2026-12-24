@@ -13,8 +13,10 @@ internal sealed class ReviewWindow : PanelForm {
     readonly Timer animation=new Timer{Interval=50};
     readonly List<ActionButton> tools=new List<ActionButton>();
     readonly int[] separators={52,145,278,371};
-    readonly ReviewCanvas canvas=new ReviewCanvas();
-    internal readonly TextBox Body=new TextBox();
+    internal readonly ReviewCanvas canvas=new ReviewCanvas();
+    internal readonly ReviewText Body=new ReviewText();
+    List<Mark> translatedRows;
+    bool fromImage;
     readonly ActionButton more,minimize,maximize,close,extract,translate,pin,previous,next;
     Bitmap translated;
     string sourceText,translationText,previousText;
@@ -22,6 +24,8 @@ internal sealed class ReviewWindow : PanelForm {
     bool ready;
     internal bool PanelOpen {get;private set;}
     internal bool DisplayTranslation {get;private set;}
+    internal bool ReturnToEditor {get;private set;}
+    internal Func<bool> CanResume;
     internal Translation Result {get;private set;}
     internal ReviewWindow(Bitmap image,Reading reading,Translation existing=null,bool show=false):base("轻截 · 提取文字",1110,500,true){
         source=image;lines=reading;sourceText=lines.Plain;
@@ -33,21 +37,21 @@ internal sealed class ReviewWindow : PanelForm {
         MaximizeBox=MinimizeBox=true;MaximizedBounds=work;
         BackColor=Color.FromArgb(237,237,237);
         canvas.Picture=source;Controls.Add(canvas);
-        canvas.Pick=delegate(Point pt){
-            if(!PanelOpen||canvas.Busy)return;
-            for(int i=0;i<lines.Boxes.Count;i++){
-                Rectangle hit=lines.Boxes[i];hit.Inflate(5,4);
-                if(hit.Contains(pt)){SelectLine(i);return;}
-            }
-            canvas.Reveal(Rectangle.Empty);
+        canvas.Pick=SelectFromImage;
+        canvas.MouseUp+=delegate(object sender,MouseEventArgs e){
+            if(e.Button!=MouseButtons.Right||canvas.Busy)return;
+            Popup m=PanelOpen&&Body.SelectionLength>0?TextMenu():MoreMenu();
+            m.OpenAt(canvas,new Rectangle(e.Location,Size.Empty),false);
         };
         Body.Multiline=true;Body.WordWrap=true;Body.ScrollBars=ScrollBars.None;
         Body.AcceptsReturn=true;
         Body.BorderStyle=BorderStyle.None;Body.BackColor=canvas.BackColor;
-        Body.ForeColor=Color.FromArgb(20,20,20);Body.Font=Art.Font(D(13));Body.HideSelection=false;
+        Body.ForeColor=Color.FromArgb(20,20,20);Body.Font=Art.Font(D(13));Body.HideSelection=true;
         Body.MaxLength=int.MaxValue;Body.ShortcutsEnabled=true;
-        Body.TextChanged+=delegate{canvas.Reveal(Rectangle.Empty);UpdateScroll();};
-        Body.MouseUp+=delegate{if(Body.SelectionLength==0)canvas.Reveal(Rectangle.Empty);};
+        Body.TextChanged+=delegate{Remap();UpdateScroll();};
+        Body.SelectionUpdated+=delegate{
+            if(!fromImage&&PanelOpen)canvas.Highlight(Body.SelectionStart,Body.SelectionLength,true);
+        };
         Body.MouseDown+=delegate(object sender,MouseEventArgs e){
             if(e.Button!=MouseButtons.Right||canvas.Busy)return;
             var old=Body.ContextMenuStrip;
@@ -62,7 +66,12 @@ internal sealed class ReviewWindow : PanelForm {
         Button(Tool.ZoomOut,"缩小",delegate{canvas.ZoomBy(1/1.2f);});
         Button(Tool.ActualSize,"原始大小  1:1",delegate{canvas.ZoomBy(0);});
         Button(Tool.Rotate,"顺时针旋转",canvas.Rotate);
-        Button(Tool.Edit,"返回截图编辑",delegate{DialogResult=DialogResult.Retry;Close();});
+        Button(Tool.Edit,"返回截图编辑",delegate{
+            if(CanResume!=null&&!CanResume()){
+                MessageBox.Show(this,"请先完成当前截图或关闭设置。","轻截",MessageBoxButtons.OK,MessageBoxIcon.Information);return;
+            }
+            ReturnToEditor=true;Close();
+        });
         translate=Button(Tool.Translate,"翻译图片  Ctrl+Shift+T",Translate);
         extract=Button(Tool.Extract,"显示或收起文字  Ctrl+R",TogglePanel);
         Button(Tool.Save,"保存图片  Ctrl+S",SaveImage);
@@ -144,6 +153,20 @@ internal sealed class ReviewWindow : PanelForm {
         }
         if(p.Y<D(40))m.Result=(IntPtr)2;
     }
+    void Remap(){
+        canvas.Document=PanelOpen?new TextSelection(lines,Body.Text,DisplayTranslation?translatedRows:null):null;
+        canvas.Highlight(0,0,false);
+    }
+    void SelectFromImage(int start,int length){
+        if(!PanelOpen||canvas.Busy)return;
+        fromImage=true;
+        try{
+            Body.Select(start,length);
+            if(length>0)Body.ScrollToCaret();
+            Body.Invalidate();
+            canvas.Highlight(start,length,false);
+        }finally{fromImage=false;}
+    }
     internal void TogglePanel(){
         if(canvas.Busy)return;
         Rectangle work=Screen.FromControl(this).WorkingArea;
@@ -156,8 +179,8 @@ internal sealed class ReviewWindow : PanelForm {
                 Left=Math.Max(work.Left,Math.Min(Left,work.Right-Width));
             }
         }else PanelOpen=!PanelOpen;
-        if(!PanelOpen){canvas.Reveal(Rectangle.Empty);canvas.Focus();Body.Select(0,0);}
-        Arrange();RefreshBar();
+        if(!PanelOpen){canvas.Focus();Body.Select(0,0);}
+        Remap();Arrange();RefreshBar();
     }
     internal void SelectLine(int index){
         string[] rows=Body.Lines;
@@ -166,11 +189,11 @@ internal sealed class ReviewWindow : PanelForm {
         int offset=0;
         for(int i=0;i<current;i++)offset+=rows[i].Length+Environment.NewLine.Length;
         Body.Focus();Body.Select(offset,rows[current].Length);Body.ScrollToCaret();
-        if(rows.Length==lines.Boxes.Count)canvas.Reveal(lines.Boxes[current]);
+        canvas.Highlight(offset,rows[current].Length,true);
     }
     void Install(Translation result){
         Bitmap output=Images.Copy(source);
-        try{Editor.PaintTranslation(output,lines,result,Point.Empty);}
+        try{translatedRows=Editor.PaintTranslation(output,lines,result,Point.Empty);}
         catch{output.Dispose();throw;}
         if(translated!=null)translated.Dispose();
         translated=output;Result=result;translationText=result.Plain;
@@ -179,7 +202,7 @@ internal sealed class ReviewWindow : PanelForm {
         DisplayTranslation=translatedView;previousText=null;
         canvas.Picture=translatedView?translated:source;
         Body.Text=translatedView?translationText:sourceText;
-        Body.Select(0,0);current=-1;canvas.Reveal(Rectangle.Empty);
+        Body.Select(0,0);current=-1;Remap();
         Arrange();RefreshBar();
     }
     void Busy(bool state){
@@ -267,7 +290,7 @@ internal sealed class ReviewWindow : PanelForm {
         return base.ProcessCmdKey(ref m,key);
     }
     protected override void Dispose(bool disposing){
-        if(disposing){ready=false;animation.Dispose();if(Body.ContextMenuStrip!=null)Body.ContextMenuStrip.Dispose();if(translated!=null)translated.Dispose();}
+        if(disposing){ready=false;Body.SelectionUpdated=null;animation.Dispose();if(Body.ContextMenuStrip!=null)Body.ContextMenuStrip.Dispose();if(translated!=null)translated.Dispose();}
         base.Dispose(disposing);
     }
 }

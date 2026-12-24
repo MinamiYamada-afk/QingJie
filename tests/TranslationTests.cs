@@ -42,6 +42,9 @@ internal partial class Tests {
 internal partial class Editor {
     internal async System.Threading.Tasks.Task TestReviewFlow(){
         int stage=0;DateTime deadline=DateTime.UtcNow.AddSeconds(60);
+        bool released=false,resumed=false;
+        ReaderOpened=delegate{released=true;};
+        ResumeEditing=delegate{resumed=released;return true;};
         SelectTool(Tool.Move);
         using(Timer watch=new Timer{Interval=100}){
             watch.Tick+=delegate{
@@ -66,6 +69,7 @@ internal partial class Editor {
             while(working&&DateTime.UtcNow<=deadline)await System.Threading.Tasks.Task.Delay(60);
         }
         Tests.Verify(stage==3&&!working&&Visible&&TranslatedVisible&&!IsDisposed,"Return to editing the translated capture");
+        Tests.Verify(released&&resumed,"A viewer releases capture until the user goes back to edit");
         Hide();
     }
     internal async System.Threading.Tasks.Task TestTranslation(bool en){
@@ -85,12 +89,20 @@ internal partial class Editor {
             IntPtr created=reader.Handle;
             Tests.Verify(reader.PanelOpen&&reader.Body.Text.Contains(sourceLines.Strings[0]),"Extracted original lines");
             if(en)Tests.ViewSnapshot(reader,"viewer-ocr");
+            var page=reader.canvas;
+            var row=page.Document.Rows[0];
+            int end=en?7:2;
+            page.DragText(page.Project(row.X[0],row.Box.Top+5),page.Project(row.X[end],row.Box.Top+5));
+            Tests.Verify(reader.Body.SelectedText==sourceLines.Strings[0].Substring(0,end),"Select text from real OCR word boxes");
             await reader.SwitchTranslation();
             Tests.Verify(reader.DisplayTranslation&&!reader.PanelOpen&&reader.Result.Plain==translation.Plain,"Translate and collapse text sidebar");
             if(en)Tests.ViewSnapshot(reader,"viewer-translation");
             reader.TogglePanel();
             Tests.Verify(reader.PanelOpen&&reader.Body.Text.Contains(translation.Lines[0]),"Reopen OCR on translated image");
             if(en)Tests.ViewSnapshot(reader,"viewer-translated-ocr");
+            row=page.Document.Rows[0];
+            page.DragText(page.Project(row.X[2],row.Box.Top+5),page.Project(row.X[0],row.Box.Top+5));
+            Tests.Verify(reader.Body.SelectedText==translation.Lines[0].Substring(0,2),"Reverse select on translated overlay");
             await reader.SwitchTranslation();
             Tests.Verify(!reader.DisplayTranslation&&reader.Body.Text.Contains(sourceLines.Strings[0]),"Non-destructive switch to original");
         }

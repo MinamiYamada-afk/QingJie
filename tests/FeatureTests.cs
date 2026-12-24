@@ -6,6 +6,19 @@ using System.Collections.Generic;
 using System.Windows.Forms;
 
 namespace QingJie {
+internal sealed partial class ReviewCanvas {
+    internal Point Project(float x,float y){
+        PointF[] p={new PointF(x,y)};
+        using(var m=Placement())m.TransformPoints(p);
+        return Point.Round(p[0]);
+    }
+    internal void DragText(Point a,Point b){
+        OnMouseMove(new MouseEventArgs(MouseButtons.None,0,a.X,a.Y,0));
+        OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,a.X,a.Y,0));
+        OnMouseMove(new MouseEventArgs(MouseButtons.Left,1,b.X,b.Y,0));
+        OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,b.X,b.Y,0));
+    }
+}
 internal partial class Tests {
     internal static void ViewSnapshot(Form view,string name){Snapshot(view,name);}
     internal static void MenuSnapshot(Popup menu,string name){
@@ -52,7 +65,55 @@ internal partial class Tests {
         }
         return page;
     }
+    static void CheckTextSelection(){
+        using(Bitmap image=new Bitmap(669,262)){
+            Reading read=new Reading();
+            string[] text={"会议纪要","项目组今天已经完成界面校对，明天上午安排下一轮测试。","共整理 109 张表情，另有 7 个问题待确认。","下周五前完成验证。"};
+            using(Graphics g=Graphics.FromImage(image)){
+                g.Clear(Color.White);Art.Quality(g);
+                for(int i=0;i<text.Length;i++){
+                    int y=27+i*54;int size=i==0?25:18;
+                    List<WordBox> words=new List<WordBox>();int x=28;
+                    using(Font font=Art.Font(size,i==0)){
+                        foreach(char ch in text[i]){
+                            int w=(int)Math.Round(g.MeasureString(ch.ToString(),font,PointF.Empty,StringFormat.GenericTypographic).Width);
+                            if(ch==' ')w=6;
+                            g.DrawString(ch.ToString(),font,Brushes.Black,x,y,StringFormat.GenericTypographic);
+                            if(ch!=' ')words.Add(new WordBox{Text=ch.ToString(),Box=new Rectangle(x,y+2,w,size+2)});
+                            x+=w;
+                        }
+                    }
+                    read.Strings.Add(text[i]);read.Words.Add(words);read.Boxes.Add(new Rectangle(28,y+2,x-28,size+2));
+                }
+            }
+            using(ReviewWindow view=new ReviewWindow(image,read)){
+                IntPtr h=view.Handle;IntPtr b=view.Body.Handle;
+                ReviewCanvas c=view.canvas;IntPtr ch=c.Handle;
+                var row=c.Document.Rows[1];
+                Point left=c.Project(row.X[7],93),right=c.Project(row.X[13],93);
+                c.DragText(left,right);
+                Verify(view.Body.SelectedText==text[1].Substring(7,6)&&c.Highlights.Count==1,"Drag over six characters in a wrapped OCR line");
+                ViewSnapshot(view,"select-text");
+                c.DragText(right,left);
+                Verify(view.Body.SelectedText==text[1].Substring(7,6),"Reverse drag selects the same text");
+                var last=c.Document.Rows[2];
+                c.DragText(c.Project(row.X[18],94),c.Project(last.X[7],148));
+                Verify(view.Body.SelectedText==text[1].Substring(18)+Environment.NewLine+text[2].Substring(0,7)&&c.Highlights.Count==2,"Mixed-language multiline selection");
+                ViewSnapshot(view,"select-multiple");
+                c.DragText(c.Project(620,239),c.Project(624,235));
+                Verify(view.Body.SelectionLength==0&&c.Highlights.Count==0,"Blank space clears selection");
+                c.Rotate();c.ZoomBy(1.15f);
+                c.DragText(c.Project(last.X[7],148),c.Project(last.X[4],148));
+                Verify(view.Body.SelectedText=="109","Character selection after rotating and zooming");
+                view.Body.Select(row.Start+3,4);view.Body.RefreshSelection();
+                Verify(c.Highlights.Count==1&&Math.Abs(c.Highlights[0].X-row.X[3])<.1,"Right panel selection links to picture");
+                view.Body.Text+="\r\n追加校对内容";
+                Verify(c.Document.Rows.Count==0&&c.Highlights.Count==0,"No stale mapping after manual paragraph edits");
+            }
+        }
+    }
     static void CheckFeatures(){
+        CheckTextSelection();
         using(Editor ed=new Editor(Example(),new Rectangle(0,0,1100,765),new List<Rectangle>())){
             ed.Drag(110,34,990,261);ed.ClickTool(Tool.Box);ed.Drag(128,204,260,248);
             ed.RenderSample("adjust-demo");ed.Do(Tool.Undo);

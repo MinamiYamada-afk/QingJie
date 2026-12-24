@@ -155,6 +155,8 @@ internal partial class Editor {
         if(IsDisposed||Disposing)return;
         working=false;runningTool=Tool.Move;progress.Stop();CursorAt(mouse);Invalidate();
     }
+    internal Action ReaderOpened;
+    internal Func<bool> ResumeEditing;
     async void Review(){
         SelectTool(Tool.Move);BeginRead(Tool.Ocr);
         try{
@@ -164,8 +166,15 @@ internal partial class Editor {
                 if(reading.Strings.Count==0){Notice("没有识别出文字，请选择更清晰的区域");return;}
                 progress.Stop();
                 using(ReviewWindow view=new ReviewWindow(b,reading,translation,TranslatedVisible)){
+                    var closed=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    view.FormClosed+=delegate{closed.TrySetResult(view.ReturnToEditor);};
+                    view.CanResume=ResumeEditing;
                     Hide();
-                    if(view.ShowDialog()==DialogResult.Retry){
+                    view.Show();view.Activate();
+                    if(ReaderOpened!=null)ReaderOpened();
+                    bool resume=await closed.Task;
+                    if(IsDisposed||Disposing)return;
+                    if(resume){
                         if(view.DisplayTranslation)ShowTranslation(reading,view.Result);
                         else EndTranslation(false);
                     }else{Finished=true;Close();return;}

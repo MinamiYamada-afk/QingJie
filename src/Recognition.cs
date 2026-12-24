@@ -12,7 +12,12 @@ using Windows.Foundation;
 using Point=System.Drawing.Point;
 
 namespace QingJie {
+internal sealed class WordBox {
+    internal string Text;
+    internal Rectangle Box;
+}
 internal class Reading {
+    internal readonly List<List<WordBox>> Words=new List<List<WordBox>>();
     internal readonly List<Rectangle> Boxes=new List<Rectangle>();
     internal readonly List<string> Strings=new List<string>();
     internal string Plain {get{return string.Join(Environment.NewLine,Strings.ToArray());}}
@@ -27,6 +32,9 @@ internal static class Recognition {
         }finally{frame.UnlockBits(data);}
         return bytes;
     }
+    static Rectangle OriginalSize(Rectangle r){
+        return Rectangle.FromLTRB(r.Left*2/3,r.Top*2/3,(r.Right*2+2)/3,(r.Bottom*2+2)/3);
+    }
     internal static Reading ReadForTranslation(Bitmap frame){
         Reading original=Read(frame);
         int small=0;
@@ -35,8 +43,8 @@ internal static class Recognition {
         using(Bitmap enlarged=Images.Resize(frame,frame.Width*3/2,frame.Height*3/2)){
             Reading data=Read(enlarged);
             for(int i=0;i<data.Boxes.Count;i++){
-                Rectangle r=data.Boxes[i];
-                data.Boxes[i]=Rectangle.FromLTRB(r.Left*2/3,r.Top*2/3,(r.Right*2+2)/3,(r.Bottom*2+2)/3);
+                data.Boxes[i]=OriginalSize(data.Boxes[i]);
+                foreach(WordBox word in data.Words[i])word.Box=OriginalSize(word.Box);
             }
             return data.Boxes.Count<original.Boxes.Count?original:data;
         }
@@ -65,17 +73,19 @@ internal static class Recognition {
                             OcrResult result=job.GetResults();
                             foreach(OcrLine line in result.Lines){
                                 Rectangle bounds=Rectangle.Empty;
+                                var words=new List<WordBox>();
                                 foreach(OcrWord word in line.Words){
                                     Rect pos=word.BoundingRect;
                                     Rectangle rect=new Rectangle(x+(int)pos.X,y+(int)pos.Y,(int)Math.Ceiling(pos.Width),(int)Math.Ceiling(pos.Height));
                                     bounds=bounds.IsEmpty?rect:Rectangle.Union(bounds,rect);
+                                    words.Add(new WordBox{Text=word.Text,Box=rect});
                                 }
                                 if(bounds.IsEmpty)continue;
                                 int centerY=bounds.Top+bounds.Height/2,centerX=bounds.Left+bounds.Width/2;
                                 if(y>0&&centerY<y+30||area.Bottom<frame.Height&&centerY>=area.Bottom-30||
                                     x>0&&centerX<x+30||area.Right<frame.Width&&centerX>=area.Right-30)continue;
                                 string text=Regex.Replace(line.Text,@"(?<=[\u3400-\u9fff，。、！？：]) +(?=[\u3400-\u9fff，。、！？：])","");
-                                reading.Strings.Add(text);reading.Boxes.Add(bounds);
+                                reading.Strings.Add(text);reading.Boxes.Add(bounds);reading.Words.Add(words);
                             }
                         } finally {job.Close();}
                     }

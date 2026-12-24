@@ -217,7 +217,7 @@ internal sealed class Home : PanelForm {
         }
     }
     void Help(){
-        string text="轻截    1.4.1    ·    Windows 独立版\r\n\r\n"+
+        string text="轻截    1.4.2    ·    Windows 独立版\r\n\r\n"+
             "在「设置」点快捷键框，直接按下组合键或 F8 等功能键。按退格键可清空，点「保存」生效。\r\n\r\n"+
             "拖动框选，或单击选中窗口。Ctrl + A 选中当前屏幕。框选前按 Ctrl + C 复制颜色值。\r\n\r\n"+
             "长截图  框选滚动内容，按 L 或点上下箭头。在选区内滚动，侧边预览会跟随拼接。按 E 继续编辑，Ctrl + S 保存，回车复制，Esc 取消。画面未对齐时往回滚动一点。\r\n\r\n"+
@@ -269,12 +269,19 @@ internal sealed class Home : PanelForm {
         try{
             Editor ed=new Editor(frame,desk,windows){TranslateOnSelect=quickTranslate&&windows!=null};
             quickTranslate=false;
+            bool reading=false,restore=restoreOnCancel;
+            ed.ReaderOpened=delegate{reading=true;busy=false;};
+            ed.ResumeEditing=delegate{
+                if(busy||exiting||preferences!=null)return false;
+                busy=true;reading=false;Hide();return true;
+            };
             ed.FormClosed+=delegate{
+                if(reading)return;
                 busy=false;
                 if(exiting)return;
                 if(ed.LongImage!=null)EditImage(ed.LongImage);
                 else if(ed.Pinned!=null)ShowPin(ed.Pinned,ed.PinLocation);
-                else if(restoreOnCancel&&!ed.Finished)BeginInvoke(new Action(ShowHome));
+                else if(restore&&!ed.Finished)BeginInvoke(new Action(ShowHome));
             };
             ed.Show();ed.Activate();Native.SetForegroundWindow(ed.Handle);
         }catch{busy=false;frame.Dispose();throw;}
