@@ -6,29 +6,33 @@ using System.Diagnostics;
 
 namespace QingJie {
 internal sealed class Prefs : PanelForm {
-    ComboBox combo=new ComboBox();CheckBox hide=new CheckBox();
+    readonly ShortcutBox shortcut;
+    readonly CheckBox hide=new CheckBox();
     internal Prefs(Home app):base("截图设置",383,236) {
         StartPosition=FormStartPosition.CenterParent;
-        combo.DropDownStyle=ComboBoxStyle.DropDownList;combo.Bounds=R(132,26,218,34);
-        combo.Items.Add("关闭全局快捷键");
-        Keys[] mods={Keys.Control|Keys.Alt,Keys.Control|Keys.Shift,Keys.Alt|Keys.Shift};
-        foreach(Keys mod in mods)foreach(Keys code in new Keys[]{Keys.X,Keys.S,Keys.Z,Keys.Q,Keys.D,Keys.R,Keys.C,Keys.F1,Keys.F2,Keys.F3,Keys.F6,Keys.F8,Keys.F10})combo.Items.Add(Home.FormatKey(mod|code));
-        combo.SelectedIndex=Math.Max(0,combo.Items.IndexOf(Home.FormatKey(app.Shortcut)));
-        hide.Text="截图前隐藏轻截主窗口";hide.Checked=app.HideWindow;hide.Bounds=R(26,76,323,29);
-        Controls.AddRange(new Control[]{combo,hide});
-        Add(Tool.Cancel,"取消",R(155,170,91,40),Close);
-        Add(Tool.Ok,"保存",R(255,170,100,40),delegate{
-            Keys k=Keys.None;
-            if(combo.SelectedIndex>0)foreach(string v in combo.Text.Split('+')){
-                string key=v.Trim();k|=key=="Ctrl"?Keys.Control:key=="Alt"?Keys.Alt:key=="Shift"?Keys.Shift:(Keys)Enum.Parse(typeof(Keys),key);
-            }
-            if(!app.SetShortcut(k)){MessageBox.Show(this,"这组快捷键已被占用，请换一组。原设置已保留。","轻截");return;}
-            app.HideWindow=hide.Checked;DialogResult=DialogResult.OK;Close();
-        }).Primary=true;
+        shortcut=new ShortcutBox(app.Shortcut,R(118,20,237,38),Tip);
+        hide.Text="截图前隐藏轻截主窗口";hide.Checked=app.HideWindow;hide.Bounds=R(26,96,323,29);
+        Controls.AddRange(new Control[]{shortcut,hide});
+        Add(Tool.Back,"恢复默认",R(14,170,82,40),delegate{
+            shortcut.Choose(Hotkeys.Default);shortcut.Focus();
+        },"恢复默认快捷键  "+Hotkeys.Format(Hotkeys.Default)).Bare=true;
+        CancelButton=Add(Tool.Cancel,"取消",R(155,170,91,40),Close);
+        ActionButton save=Add(Tool.Ok,"保存",R(255,170,100,40),delegate{
+            if(shortcut.Error!=null){shortcut.Focus();return;}
+            if(!app.SetShortcut(shortcut.Value,hide.Checked)){shortcut.Conflict();return;}
+            DialogResult=DialogResult.OK;Close();
+        });
+        save.Primary=true;AcceptButton=save;ActiveControl=shortcut;
+    }
+    internal void RegisteredKey(Keys key) {
+        if(shortcut.Focused)shortcut.Choose(key);
     }
     protected override void OnPaint(PaintEventArgs e){
         base.OnPaint(e);Art.Quality(e.Graphics);Caption(e.Graphics,"全局快捷键",R(25,24,107,30),14,true);
-        Caption(e.Graphics,"仅在轻截运行时生效，退出后释放快捷键。",R(25,110,342,30),13,false,Art.Muted);
+        string hint=shortcut.Value==Keys.None?"按下新快捷键，或保存后仅用鼠标截图。":
+            shortcut.Focused?"请按下组合键或单个功能键，按退格键清空。":"点击输入框，再按下组合键或单个功能键。";
+        Caption(e.Graphics,shortcut.Error??hint,R(25,61,341,25),13,false,shortcut.Error==null?Art.Muted:Art.Red);
+        Caption(e.Graphics,"快捷键仅在轻截运行时生效。",R(25,123,342,25),13,false,Art.Muted);
     }
 }
 internal sealed class Readout : PanelForm {

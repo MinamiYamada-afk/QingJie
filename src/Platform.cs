@@ -13,7 +13,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("轻截")]
 [assembly: AssemblyProduct("轻截")]
 [assembly: AssemblyDescription("独立截图与标注工具")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace QingJie {
 internal static class Native {
@@ -147,6 +147,10 @@ internal static class Program {
         using(EventWaitHandle show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\QingJie.Home.893180A7",out first)) {
             if(!first) {show.Set();return;}
             using(Home app=new Home()) {
+                if(args.Length==1&&args[0]=="--tray"){
+                    app.Opacity=0;
+                    app.Shown+=delegate{app.Hide();app.Opacity=1;};
+                }
                 RegisteredWaitHandle wait=ThreadPool.RegisterWaitForSingleObject(show,delegate {
                     try{app.BeginInvoke(new Action(app.ShowHome));}catch(InvalidOperationException){}
                 },null,-1,false);

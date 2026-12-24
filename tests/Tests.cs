@@ -39,7 +39,10 @@ internal partial class Tests {
     static void Suite(string title,Action run){try{run();}catch(Exception error){Console.WriteLine("ERROR "+title+"  "+error);failed++;}}
     static void Snapshot(Form f,string name){
         IntPtr parent=f.Handle;
-        foreach(Control c in f.Controls){IntPtr child=c.Handle;}
+        foreach(Control c in f.Controls){
+            IntPtr child=c.Handle;
+            foreach(Control nested in c.Controls){IntPtr handle=nested.Handle;}
+        }
         using(Bitmap b=new Bitmap(f.Width,f.Height)){
             f.DrawToBitmap(b,new Rectangle(Point.Empty,f.Size));b.Save("build\\"+name+".png",ImageFormat.Png);
         }
@@ -63,11 +66,18 @@ internal partial class Tests {
         return b;
     }
     static void CheckUi(){
-        using(Home home=new Home()){
+        using(Home home=new Home(Path.GetFullPath("build\\ui-sample.ini"))){
             home.SetShortcut(home.Shortcut);
             typeof(Home).GetMethod("RefreshControls",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).Invoke(home,null);
             Snapshot(home,"home");
-            using(Prefs p=new Prefs(home))Snapshot(p,"prefs");
+            using(Prefs p=new Prefs(home)){
+                Snapshot(p,"prefs");
+                ShortcutBox box=(ShortcutBox)p.Controls[0];
+                box.Record(Keys.Control|Keys.Shift|Keys.D8);
+                Snapshot(p,"shortcut");
+                box.Record(Keys.X);
+                Snapshot(p,"shortcut-warning");
+            }
             home.SetShortcut(Keys.None);
         }
         using(Pinned pin=new Pinned(Demo(),new Point(100,100)))Snapshot(pin,"pin");
@@ -181,8 +191,90 @@ internal partial class Tests {
             using(Bitmap preview=Images.Resize(s.Image,325,677))preview.Save(header?"build\\result-fixed.png":"build\\result.png",ImageFormat.Png);
         }
     }
+    static void CheckKeyDialog() {
+        string cfg=Path.GetFullPath("build\\dialog-"+Guid.NewGuid().ToString("N")+".ini");
+        using(Home app=new Home(cfg))using(Prefs p=new Prefs(app)){
+            // Exercise the real dialog and command processing without sending desktop keystrokes.
+            p.Opacity=0;p.ShowInTaskbar=false;
+            Exception error=null;
+            p.Shown+=delegate {
+                p.BeginInvoke(new Action(delegate{
+                    try {
+                        ShortcutBox box=(ShortcutBox)p.ActiveControl;
+                        Verify(box.Focused,"Dialog starts ready to record");
+                        box.Record(Keys.Control|Keys.Shift|Keys.D8);
+                        Snapshot(p,"shortcut-focused");
+                        ((Button)box.Controls[0]).PerformClick();
+                        Verify(box.Value==Keys.None&&box.Focused,"Clear button resets the field and keeps focus");
+                        foreach(Control c in p.Controls)if(c.Text=="恢复默认")((Button)c).PerformClick();
+                        Verify(box.Value==Hotkeys.Default,"Restore default shortcut");
+                        box.Record(Keys.F8);p.RegisteredKey(Hotkeys.Default);
+                        Verify(box.Value==Hotkeys.Default,"Current registered key is routed to the recorder");
+                        Message alt=Message.Create(box.Handle,0x104,(IntPtr)(Keys.Alt|Keys.F19),IntPtr.Zero);
+                        Verify(box.PreProcessMessage(ref alt)&&box.Value==(Keys.Alt|Keys.F19),"System key reaches the recorder");
+                        Message enter=Message.Create(box.Handle,0x100,(IntPtr)Keys.Enter,IntPtr.Zero);
+                        box.PreProcessMessage(ref enter);
+                    }catch(Exception ex){error=ex;}
+                    finally{if(p.DialogResult==DialogResult.None)p.Close();}
+                }));
+            };
+            DialogResult result=p.ShowDialog();
+            if(error!=null)throw error;
+            Verify(result==DialogResult.OK&&app.Shortcut==(Keys.Alt|Keys.F19)&&File.Exists(cfg),"Enter applies the recorded key");
+            app.SetShortcut(Keys.None);
+        }
+        File.Delete(cfg);
+    }
     static void CheckKeys(){
-        Verify(!Home.Valid(Keys.Alt|Keys.A)&&!Home.Valid(Keys.Control|Keys.Alt|Keys.A),"Protect existing screenshot shortcuts");
+        Verify(Hotkeys.Problem(Keys.Alt|Keys.A)!=null&&Hotkeys.Problem(Keys.Control|Keys.Alt|Keys.A)!=null,"Protect existing screenshot shortcuts");
+        Verify(Hotkeys.Problem(Keys.Alt|Keys.F4)!=null&&Hotkeys.Problem(Keys.Control|Keys.Alt|Keys.Delete)!=null,"Reserved keys rejected");
+        Verify(Hotkeys.Problem(Keys.Shift|Keys.ShiftKey)!=null&&Hotkeys.Problem(Keys.LWin)!=null,"A modifier by itself cannot register");
+        Verify(Hotkeys.Problem(Keys.Control|Keys.OemQuestion)==null&&Hotkeys.Format(Keys.Control|Keys.OemQuestion)=="Ctrl + /","Punctuation labels");
+        Verify(Hotkeys.Format(Keys.Alt|Keys.NumPad0)=="Alt + Num0"&&Hotkeys.Format(Keys.Control|Keys.D0)=="Ctrl + 0","Numeric row and keypad are distinct");
+        Verify(Hotkeys.Problem(Keys.F8)==null&&Hotkeys.Problem(Keys.Control|Keys.Alt|Keys.Shift|Keys.P)==null,"Single function key and three modifiers");
+        string cfg=Path.GetFullPath("build\\keys-"+Guid.NewGuid().ToString("N")+".ini");
+        using(Home app=new Home(cfg)){
+            using(Prefs p=new Prefs(app)){
+                ShortcutBox box=(ShortcutBox)p.Controls[0];
+                Verify(box.Value==Hotkeys.Default&&p.ActiveControl==box,"Recorder opens with existing shortcut");
+                box.Record(Keys.Control|Keys.ControlKey);
+                box.Record(Keys.Control|Keys.Alt|Keys.Menu);
+                Verify(box.Value==Hotkeys.Default&&box.Text=="Ctrl + Alt + …","Preview held modifiers without committing them");
+                box.Release(Keys.Control|Keys.Menu);box.Release(Keys.ControlKey);
+                Verify(box.Text=="Ctrl + Alt + X","Modifier release restores previous value");
+                box.Record(Keys.Control|Keys.Shift|Keys.D8);
+                box.Release(Keys.Control|Keys.ShiftKey);box.Release(Keys.ControlKey);
+                Verify(box.Text=="Ctrl + Shift + 8"&&box.Error==null,"Recording survives modifier release");
+                box.Record(Keys.A);Verify(box.Error!=null&&box.Text=="Ctrl + Shift + 8","Plain typing keeps the last accepted key");
+                box.Record(Keys.Alt|Keys.A);Verify(box.Error!=null&&box.Value==(Keys.Control|Keys.Shift|Keys.D8),"Reserved combinations keep the draft");
+                box.Record(Keys.LWin);box.Record(Keys.X);box.Release(Keys.LWin);
+                Verify(box.Error!=null&&box.Value==(Keys.Control|Keys.Shift|Keys.D8),"System modifier cannot be dropped from a key");
+                Verify(!box.Record(Keys.Enter)&&!box.Record(Keys.Escape)&&!box.Record(Keys.Tab)&&!box.Record(Keys.Alt|Keys.F4),"Pass dialog navigation to the form");
+                box.Record(Keys.Back);Verify(box.Value==Keys.None&&box.Error==null,"Backspace disables the shortcut");
+                box.Release(Keys.PrintScreen);Verify(box.Text=="PrtSc","Print Screen on key-up");
+                box.Record(Keys.Delete);Verify(box.Value==Keys.None,"Delete clears");
+                Message m=Message.Create(box.Handle,0x100,(IntPtr)Keys.F9,IntPtr.Zero);
+                Verify(box.PreProcessMessage(ref m)&&box.Value==Keys.F9,"Real WinForms command path accepts a function key");
+            }
+            Verify(app.Shortcut==Hotkeys.Default&&!File.Exists(cfg),"Dismissed changes leave settings intact");
+            Keys key1=Keys.Control|Keys.Alt|Keys.F21, key2=Keys.Control|Keys.Shift|Keys.F22;
+            using(Form competing=new Form()){
+                Verify(app.SetShortcut(key1,false),"Save a new key and window preference");
+                Verify(Native.RegisterHotKey(competing.Handle,840,0x4006,(uint)Keys.F22),"Simulate another owner");
+                Verify(!app.SetShortcut(key2,true)&&app.Shortcut==key1&&!app.HideWindow,"Failed registration preserves live settings");
+                Verify(!Native.RegisterHotKey(competing.Handle,841,0x4003,(uint)Keys.F21),"Old key still registered after conflict");
+                using(Home next=new Home(cfg))Verify(next.Shortcut==key1&&!next.HideWindow,"Conflict leaves the saved file intact");
+                Native.UnregisterHotKey(competing.Handle,840);
+                Verify(app.SetShortcut(key2,true)&&app.SetShortcut(key2,false),"Change key or keep it and toggle a preference");
+                Verify(Native.RegisterHotKey(competing.Handle,842,0x4003,(uint)Keys.F21),"Replaced key is immediately released");
+                Native.UnregisterHotKey(competing.Handle,842);
+                using(Home next=new Home(cfg))Verify(next.Shortcut==key2&&!next.HideWindow,"Custom shortcut reloads after restart");
+                Verify(app.SetShortcut(Keys.None,true)&&Native.RegisterHotKey(competing.Handle,843,0x4006,(uint)Keys.F22),"Disabling releases the key");
+                Native.UnregisterHotKey(competing.Handle,843);
+                using(Home next=new Home(cfg))Verify(next.Shortcut==Keys.None&&next.HideWindow,"Disabled shortcut reloads after restart");
+            }
+        }
+        File.Delete(cfg);
         using(Form f=new Form()){
             bool key=Native.RegisterHotKey(f.Handle,830,0x4003,(uint)Keys.X);
             Console.WriteLine("Ctrl+Alt+X available in test session: "+key);
@@ -230,6 +322,7 @@ internal partial class Tests {
     [STAThread] static int Main(string[] args) {
         Program.Resolve();Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         if(args.Length==1&&args[0]=="--translate")return TranslateTest();
+        Suite("Shortcut dialog",CheckKeyDialog);
         Suite("Forms",CheckUi);Suite("Editor",CheckEditor);Suite("Scroll",CheckScroll);Suite("Recognition",CheckRead);Suite("Keys",CheckKeys);Suite("Output",CheckOutput);
         Console.WriteLine("PASS "+passed+" FAIL "+failed);return failed;
     }

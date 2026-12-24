@@ -35,7 +35,13 @@ internal sealed class ActionButton : Button {
         if(Detail.Length>0) {
             Art.Icon(g,Glyph,new RectangleF(17*u,h/2-10*u,20*u,20*u),c);
             Art.Label(g,Text,new RectangleF(46*u,0,w-46*u,h),15*u,c,true,StringAlignment.Near);
-            Art.Label(g,Detail,new RectangleF(w-131*u,0,117*u,h),12*u,c,false,StringAlignment.Far);
+            float room=w-(Text.Length>2?127:98)*u, size=12*u;
+            string label=Detail;
+            using(Font f=Art.Font(size)){
+                if(g.MeasureString(label,f).Width>room)label=label.Replace(" + ","+");
+                size*=Math.Min(1,room/g.MeasureString(label,f).Width);
+            }
+            Art.Label(g,label,new RectangleF(w-14*u-room,0,room,h),size,c,false,StringAlignment.Far);
         } else if(Text.Length==0) {
             float n=(Bare?17:20)*u;
             Art.Icon(g,Glyph,new RectangleF((w-n)/2,(h-n)/2,n,n),Danger&&!hover?Art.Muted:c,1.8f);
@@ -74,16 +80,18 @@ internal class PanelForm : Form {
 }
 internal sealed class Home : PanelForm {
     internal const int HotID=0x712;
-    internal Keys Shortcut=Keys.Control|Keys.Alt|Keys.X;
+    internal Keys Shortcut=Hotkeys.Default;
     internal bool HideWindow=true;
     internal int Delay;
     bool active,exiting,busy,restoreOnCancel,quickTranslate;
     NotifyIcon tray;
-    string cfg=Path.Combine(Images.DataDir,"settings.ini");
+    readonly string cfg;
+    Prefs preferences;
     ActionButton capture,delay;
     readonly Timer wait=new Timer();
-    internal Home():base("轻截",334,166,true) {
+    internal Home(string settingsFile=null):base("轻截",334,166,true) {
         BackColor=Color.White;AllowDrop=true;
+        cfg=settingsFile??Path.Combine(Images.DataDir,"settings.ini");
         ReadPrefs();
         capture=Add(Tool.Capture,"截图",R(17,52,218,48),delegate{Snap(Delay);});
         capture.Primary=true;
@@ -102,37 +110,39 @@ internal sealed class Home : PanelForm {
         DragEnter+=delegate(object s,DragEventArgs e){if(e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
         DragDrop+=delegate(object s,DragEventArgs e){string[] f=(string[])e.Data.GetData(DataFormats.FileDrop);if(f!=null&&f.Length>0)OpenFile(f[0]);};
     }
-    internal static string FormatKey(Keys k){
-        return k==Keys.None?"未设置":(((k&Keys.Control)!=0?"Ctrl + ":"")+((k&Keys.Alt)!=0?"Alt + ":"")+((k&Keys.Shift)!=0?"Shift + ":"")+(k&Keys.KeyCode).ToString());
-    }
-    internal static bool Valid(Keys k) {
-        Keys code=k&Keys.KeyCode;
-        return k==Keys.None||(((k&Keys.Modifiers)==(Keys.Control|Keys.Alt)||(k&Keys.Modifiers)==(Keys.Control|Keys.Shift)||(k&Keys.Modifiers)==(Keys.Alt|Keys.Shift))&&
-            ((code>=Keys.A&&code<=Keys.Z)||(code>=Keys.F1&&code<=Keys.F12)) && code!=Keys.A);
-    }
     void ReadPrefs(){
         try{
             if(!File.Exists(cfg))return;
             string[] lines=File.ReadAllLines(cfg);int v;
             if(lines.Length>=3){
-                if(int.TryParse(lines[0],out v)&&Valid((Keys)v))Shortcut=(Keys)v;
+                if(int.TryParse(lines[0],out v)&&Hotkeys.Problem((Keys)v)==null)Shortcut=(Keys)v;
                 HideWindow=lines[1]!="0";
                 if(int.TryParse(lines[2],out v)&&(v==0||v==2||v==5||v==10))Delay=v;
             }
         }catch{}
     }
-    void SavePrefs(){
-        try {Directory.CreateDirectory(Images.DataDir);File.WriteAllLines(cfg,new string[]{((int)Shortcut).ToString(),HideWindow?"1":"0",Delay.ToString()});}
-        catch(Exception ex){Images.Error(this,ex);}
+    void SavePrefs(Keys key,bool hide){
+        Directory.CreateDirectory(Path.GetDirectoryName(cfg));
+        File.WriteAllLines(cfg,new string[]{((int)key).ToString(),hide?"1":"0",Delay.ToString()});
     }
-    internal bool SetShortcut(Keys k){
-        if(!Valid(k))return false;
-        if(active&&Shortcut==k)return true;
+    internal bool SetShortcut(Keys k,bool? saveHideWindow=null){
+        if(Hotkeys.Problem(k)!=null)return false;
+        bool change=!active||Shortcut!=k;
         int nextID=active&&currentID==HotID?HotID+1:HotID;
-        if(k!=Keys.None) {
+        if(change&&k!=Keys.None) {
             uint mod=0x4000u|((k&Keys.Control)!=0?2u:0)|((k&Keys.Alt)!=0?1u:0)|((k&Keys.Shift)!=0?4u:0);
             if(!Native.RegisterHotKey(Handle,nextID,mod,(uint)(k&Keys.KeyCode)))return false;
         }
+        // Keep the old registration until both registration and persistence succeed.
+        if(saveHideWindow.HasValue) {
+            try{SavePrefs(k,saveHideWindow.Value);}
+            catch{
+                if(change&&k!=Keys.None)Native.UnregisterHotKey(Handle,nextID);
+                throw;
+            }
+            HideWindow=saveHideWindow.Value;
+        }
+        if(!change)return true;
         if(active)Native.UnregisterHotKey(Handle,currentID);
         currentID=nextID;active=k!=Keys.None;Shortcut=k;return true;
     }
@@ -144,13 +154,13 @@ internal sealed class Home : PanelForm {
         RefreshControls();
     }
     void RefreshControls(){
-        capture.Detail=active?FormatKey(Shortcut):Shortcut==Keys.None?"仅用鼠标":"快捷键被占用";
+        capture.Detail=active?Hotkeys.Format(Shortcut):Shortcut==Keys.None?"仅用鼠标":"快捷键被占用";
         capture.Text=Delay>0?"延时截图":"截图";capture.Invalidate();
         delay.Text=Delay==0?"无延时  ▾":Delay+" 秒后  ▾";
         if(tray!=null){
-            tray.Text="轻截  ·  "+(active?FormatKey(Shortcut):"点击截图");
+            tray.Text="轻截  ·  "+(active?Hotkeys.Format(Shortcut):"点击截图");
             ContextMenuStrip m=Images.Menu();
-            Images.Add(m,"开始截图    "+(active?FormatKey(Shortcut):""),delegate{Snap(Delay);});
+            Images.Add(m,"开始截图    "+(active?Hotkeys.Format(Shortcut):""),delegate{Snap(Delay);});
             Images.Add(m,"截图翻译",delegate{Snap(Delay,true);});
             Images.Add(m,"延时 3 秒截图",delegate{Snap(3);});
             Images.Add(m,"打开轻截",ShowHome);
@@ -171,13 +181,21 @@ internal sealed class Home : PanelForm {
         if(conflict)Caption(g,"请在设置中换快捷键",R(101,9,151,27),12,false,Art.Red);
     }
     protected override void WndProc(ref Message m) {
-        if(m.Msg==0x312&&active&&m.WParam.ToInt32()==currentID){Snap(Delay);return;}
+        if(m.Msg==0x312&&active&&m.WParam.ToInt32()==currentID){
+            if(preferences!=null)preferences.RegisteredKey(Shortcut);
+            else Snap(Delay);
+            return;
+        }
         base.WndProc(ref m);
     }
     void DelayMenu(){
         ContextMenuStrip m=Images.Menu();
         foreach(int sec in new int[]{0,2,5,10}){
-            int val=sec;Images.Add(m,(Delay==sec?"✓  ":"    ")+(sec==0?"无延时":sec+" 秒后截图"),delegate{Delay=val;SavePrefs();RefreshControls();});
+            int val=sec;Images.Add(m,(Delay==sec?"✓  ":"    ")+(sec==0?"无延时":sec+" 秒后截图"),delegate{
+                Delay=val;
+                try{SavePrefs(Shortcut,HideWindow);}catch(Exception ex){Images.Error(this,ex);}
+                RefreshControls();
+            });
         }
         m.Closed+=delegate{BeginInvoke(new Action(m.Dispose));};
         m.Show(delay,new Point(0,delay.Height));
@@ -188,20 +206,22 @@ internal sealed class Home : PanelForm {
     }
     void ExitApp(){exiting=true;Close();}
     void Settings(){
-        if(busy)return;
+        if(busy||preferences!=null)return;
         using(Prefs dialog=new Prefs(this)){
-            if(dialog.ShowDialog(this)==DialogResult.OK){SavePrefs();RefreshControls();}
+            preferences=dialog;
+            try{if(dialog.ShowDialog(this)==DialogResult.OK)RefreshControls();}
+            finally{preferences=null;}
         }
     }
     void Help(){
         string text="轻截    1.0    ·    Windows 独立版\r\n\r\n拖动框选，或单击选中窗口。Ctrl + A 选中当前屏幕。框选前按 Ctrl + C 复制颜色值。\r\n\r\n拖动手柄裁剪，方向键微调。按住 Shift 画正方形、正圆或直线。用选择工具拖动标注，双击文字可修改，Delete 删除选中标注。\r\n\r\nCtrl + Z 撤销，Ctrl + Y 重做。Ctrl + S 另存，Ctrl + T 置顶，双击或回车复制，右键退一步，Esc 取消。\r\n\r\n长截图时框住滚动内容，在原页面慢慢向下或向上滚动。避开固定栏、视频与悬浮按钮。完成后可继续裁剪和标注。\r\n\r\n所有识别都在本机完成。一键打码根据画面估计头像、昵称和敏感号码，请检查结果，必要时用实色遮挡补全。\r\n\r\n二维码识别使用 ZXing.Net 0.16.11，Michael Jahn 与 ZXing 作者，Apache 2.0。\r\n\r\n";
-        text=text.Replace("1.0    ·","1.1    ·").Replace("拖动框选，","点击主窗口的「翻译」直接框选中英文，或在截图后点击文字工具右侧的「文/A」。空格可在译文和原文间切换。Ctrl + Shift + C 复制译文。\r\n\r\n点「…」可选移动、序号、荧光笔、一键打码和二维码。按 V 返回选择工具。\r\n\r\n拖动框选，");
+        text=text.Replace("1.0    ·","1.2    ·").Replace("拖动框选，","在「设置」点快捷键框，直接按下组合键或 F8 等功能键。按退格键可清空，点「保存」生效。\r\n\r\n点击主窗口的「翻译」直接框选中英文，或在截图后点击文字工具右侧的「文/A」。空格可在译文和原文间切换。Ctrl + Shift + C 复制译文。\r\n\r\n点「…」可选移动、序号、荧光笔、一键打码和二维码。按 V 返回选择工具。\r\n\r\n拖动框选，");
         foreach(string file in new[]{"Notices.txt","Apache.txt","MPL-2.0.txt","WebView2-LICENSE.txt","WebView2-NOTICE.txt"})
             using(StreamReader reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(file)))text+="\r\n\r\n"+reader.ReadToEnd().Replace("\r\n","\n").Replace("\n","\r\n");
         using(Readout form=new Readout("使用帮助",text,true))form.ShowDialog(this);
     }
     void Snap(int seconds,bool translate=false){
-        if(busy||exiting||!Enabled)return;
+        if(busy||exiting||!Enabled||preferences!=null)return;
         restoreOnCancel=Visible;quickTranslate=translate;
         busy=true;if(HideWindow)Hide();
         wait.Interval=seconds==0?175:seconds*1000;wait.Start();
