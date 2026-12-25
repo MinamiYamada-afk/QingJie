@@ -60,20 +60,24 @@ internal static class Art {
         }
         Label(g,caption,new RectangleF(r.X,r.Y+66*u,r.Width,32*u),14*u,Color.White);
     }
-    internal static void Logo(Graphics g,RectangleF r) {
-        GraphicsState s=g.Save(); Quality(g); g.TranslateTransform(r.X,r.Y);g.ScaleTransform(r.Width/64,r.Height/64);
-        using(GraphicsPath p=Rounded(new RectangleF(0,0,64,64),16))
-        using(Brush b=new LinearGradientBrush(new Rectangle(0,0,64,64),Color.FromArgb(23,194,147),Color.FromArgb(0,115,98),63f)) g.FillPath(b,p);
-        using(Pen pen=new Pen(Color.White,4.7f)) {
-            pen.StartCap=pen.EndCap=LineCap.Round;pen.LineJoin=LineJoin.Round;
-            g.DrawLines(pen,new Point[]{new Point(12,22),new Point(12,14),new Point(23,14)});
-            g.DrawLines(pen,new Point[]{new Point(42,14),new Point(52,14),new Point(52,24)});
-            g.DrawLines(pen,new Point[]{new Point(12,40),new Point(12,50),new Point(22,50)});
-            g.DrawLines(pen,new Point[]{new Point(42,50),new Point(52,50),new Point(52,40)});
+    // Use the same size-specific artwork as Explorer. Keep the decoded icons
+    // for the life of the application instead of reopening the ICO on repaint.
+    static readonly System.Collections.Generic.Dictionary<int,Icon> logos=new System.Collections.Generic.Dictionary<int,Icon>();
+    internal static Icon BrandIcon(int size) {
+        size=Clamp(size,16,128);
+        lock(logos){
+            Icon icon;
+            if(!logos.TryGetValue(size,out icon)){
+                using(var stream=typeof(Art).Assembly.GetManifestResourceStream("QingJie.ico"))
+                    icon=new Icon(stream,size,size);
+                logos.Add(size,icon);
+            }
+            return icon;
         }
-        g.FillPolygon(Brushes.White,new Point[]{new Point(18,41),new Point(29,26),new Point(36,35),new Point(41,30),new Point(48,41)});
-        using(Brush sun=new SolidBrush(Color.FromArgb(224,255,149))) g.FillEllipse(sun,37,19,8,8);
-        g.Restore(s);
+    }
+    internal static void Logo(Graphics g,RectangleF r) {
+        Rectangle target=Rectangle.Round(r);
+        g.DrawIcon(BrandIcon(target.Width),target);
     }
     static void Lines(Graphics g,Pen p,params float[] xy) {
         PointF[] pts=new PointF[xy.Length/2]; for(int i=0;i<pts.Length;i++)pts[i]=new PointF(xy[2*i],xy[2*i+1]);

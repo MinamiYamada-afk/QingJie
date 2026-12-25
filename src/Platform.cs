@@ -13,7 +13,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("轻截")]
 [assembly: AssemblyProduct("轻截")]
 [assembly: AssemblyDescription("独立截图与标注工具")]
-[assembly: AssemblyVersion("1.4.5.0")]
+[assembly: AssemblyVersion("1.4.6.0")]
 
 namespace QingJie {
 internal static class Native {
@@ -67,7 +67,7 @@ internal static class Native {
     }
 }
 internal static class Images {
-    internal static Icon AppIcon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+    internal static readonly Icon AppIcon=Art.BrandIcon(SystemInformation.IconSize.Width);
     internal static string DataDir { get {return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QingJie");} }
     internal static string Stamp {get {return "轻截_"+DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");}}
     internal static Bitmap Copy(Image src, Rectangle r) {

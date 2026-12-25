@@ -6,13 +6,14 @@ $csc=Join-Path $fx 'csc.exe'
 if(!(Test-Path -LiteralPath $csc)){throw 'Requires Windows & .NET Framework 4.8 (x64)'}
 foreach($dir in 'release','build'){[void][System.IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot $dir))}
 $common=@('/nologo','/utf8output','/codepage:65001','/optimize+','/platform:x64','/r:System.Drawing.dll','/r:System.Windows.Forms.dll')
-& $csc $common /out:build\MakeIcon.exe tests\MakeIcon.cs src\Art.cs
+& $csc $common /out:build\MakeIcon.exe tests\MakeIcon.cs
 if($LASTEXITCODE -ne 0){throw 'Icon compile failed'}
-& .\build\MakeIcon.exe build\app.ico
+& .\build\MakeIcon.exe src\AppIcon.png build\app.ico
 if($LASTEXITCODE -ne 0){throw 'Icon failed'}
 $refs='Foundation','Graphics','Media','Globalization','Storage','AI' | ForEach-Object {"/r:$env:WINDIR\System32\WinMetadata\Windows.$_.winmd"}
 $flags=$common+$refs+@('/r:System.Runtime.dll','/r:System.Runtime.WindowsRuntime.dll','/r:System.Runtime.InteropServices.WindowsRuntime.dll','/r:lib\zxing.dll','/resource:lib\zxing.dll,zxing.dll','/resource:lib\Apache-2.0.txt,Apache.txt','/win32manifest:src\App.manifest','/win32icon:build\app.ico')
 $flags+=@('/r:System.Web.Extensions.dll','/r:lib\Microsoft.Web.WebView2.Core.dll','/resource:lib\Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll')
+$flags+='/resource:build\app.ico,QingJie.ico'
 foreach($file in (Get-Content -LiteralPath .\lib\models.json -Raw | ConvertFrom-Json)){
     $check=Get-FileHash -LiteralPath (Join-Path 'lib\language' $file.name) -Algorithm SHA256
     if($check.Hash -ne $file.sha256){throw ('Invalid translation model: '+$file.name)}

@@ -97,6 +97,21 @@ internal partial class Tests {
             Verify(!hasLink&&!((TextBox)qr.Controls[0]).ReadOnly,"QR content stays editable and has no automatic link");
         }
     }
+    static void CheckAppIcon(){
+        foreach(int size in new[]{16,20,24,28,32,36,40,48,56,60,64,72,80,96,128}){
+            Icon icon=Art.BrandIcon(size);
+            using(Bitmap bitmap=icon.ToBitmap()){
+                int white=0,teal=0;
+                for(int y=0;y<size;y++)for(int x=0;x<size;x++){
+                    Color p=bitmap.GetPixel(x,y);
+                    if(p.A>200&&p.R>210&&p.G>210&&p.B>210)white++;
+                    if(p.A>200&&p.G-p.R>45&&p.B-p.R>45)teal++;
+                }
+                Verify(icon.Width==size&&icon.Height==size&&bitmap.GetPixel(0,0).A<20&&
+                    white>size*size/10&&teal>size*size/3,"App icon transparency and foreground at "+size+" px");
+            }
+        }
+    }
     static void CheckUi(){
         using(Home home=new Home(Path.GetFullPath("build\\ui-sample.ini"))){
             home.SetShortcut(home.Shortcut);
@@ -362,6 +377,7 @@ internal partial class Tests {
         Suite("OCR seams",CheckOcrSeams);
         Suite("Protected values and edits",CheckProtectedText);
         Suite("About",CheckAbout);
+        Suite("Icon",CheckAppIcon);
         Suite("Forms",CheckUi);Suite("Editor",CheckEditor);Suite("Scroll",CheckScroll);Suite("Recognition",CheckRead);Suite("Keys",CheckKeys);Suite("Output",CheckOutput);
         Console.WriteLine("PASS "+passed+" FAIL "+failed);return failed;
     }

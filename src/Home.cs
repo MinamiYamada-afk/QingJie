@@ -149,7 +149,7 @@ internal sealed class Home : PanelForm {
     int currentID=HotID;
     protected override void OnShown(EventArgs e) {
         base.OnShown(e);SetShortcut(Shortcut);
-        tray=new NotifyIcon{Icon=Images.AppIcon,Visible=true};
+        tray=new NotifyIcon{Icon=Art.BrandIcon(SystemInformation.SmallIconSize.Width),Visible=true};
         tray.MouseClick+=delegate(object sender,MouseEventArgs arg){if(arg.Button==MouseButtons.Left)Snap(Delay);};
         RefreshControls();
     }
