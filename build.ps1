@@ -45,13 +45,15 @@ if($Portable){
 }
 & $csc $flags /target:winexe "/out:$exe" /main:QingJie.Program src\*.cs
 if($LASTEXITCODE -ne 0){throw 'Build failed'}
+if($Portable -and ($Test -or $BuildSmoke)){
+    Copy-Item -Path 'lib\language\*.bin','lib\language\*.spm' -Destination 'build' -Force
+}
 if($BuildSmoke){
     & $csc $flags /target:exe /out:build\DesktopSmoke.exe /main:QingJie.DesktopSmoke src\*.cs tests\DesktopSmoke.cs tests\ScrollSmoke.cs
     if($LASTEXITCODE -ne 0){throw 'Smoke test compile failed'}
 }
 if($Test) {
-    if($Portable){Copy-Item -Path 'lib\language\*.bin','lib\language\*.spm' -Destination 'build' -Force}
-    & $csc $flags /target:exe /out:build\Tests.exe /main:QingJie.Tests src\*.cs tests\Tests.cs tests\TranslationTests.cs tests\LongCaptureTests.cs tests\FeatureTests.cs tests\QualityTests.cs tests\OcrBenchmark.cs
+    & $csc $flags /target:exe /out:build\Tests.exe /main:QingJie.Tests src\*.cs tests\Tests.cs tests\TranslationTests.cs tests\LongCaptureTests.cs tests\FeatureTests.cs tests\QualityTests.cs tests\BugRegressionTests.cs tests\OcrBenchmark.cs
     if($LASTEXITCODE -ne 0){throw 'Test compile failed'}
     & .\build\Tests.exe
     if($LASTEXITCODE -ne 0){throw 'Failed tests'}

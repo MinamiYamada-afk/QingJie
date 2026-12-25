@@ -10,14 +10,15 @@ internal sealed class Prefs : PanelForm {
     readonly CheckBox hide=new CheckBox();
     internal Prefs(Home app):base("截图设置",383,236) {
         StartPosition=FormStartPosition.CenterParent;
-        shortcut=new ShortcutBox(app.Shortcut,R(118,20,237,38),Tip);
-        hide.Text="截图前隐藏轻截主窗口";hide.Checked=app.HideWindow;hide.Bounds=R(26,96,323,29);
+        shortcut=new ShortcutBox(app.Shortcut,Rectangle.Empty,Tip);
+        BindBounds(shortcut,new Rectangle(118,20,237,38));
+        hide.Text="截图前隐藏轻截主窗口";hide.Checked=app.HideWindow;BindBounds(hide,new Rectangle(26,96,323,29));
         Controls.AddRange(new Control[]{shortcut,hide});
-        Add(Tool.Back,"恢复默认",R(14,170,82,40),delegate{
+        Add(Tool.Back,"恢复默认",new Rectangle(14,170,82,40),delegate{
             shortcut.Choose(Hotkeys.Default);shortcut.Focus();
         },"恢复默认快捷键  "+Hotkeys.Format(Hotkeys.Default)).Bare=true;
-        CancelButton=Add(Tool.Cancel,"取消",R(155,170,91,40),Close);
-        ActionButton save=Add(Tool.Ok,"保存",R(255,170,100,40),delegate{
+        CancelButton=Add(Tool.Cancel,"取消",new Rectangle(155,170,91,40),Close);
+        ActionButton save=Add(Tool.Ok,"保存",new Rectangle(255,170,100,40),delegate{
             if(shortcut.Error!=null){shortcut.Focus();return;}
             if(!app.SetShortcut(shortcut.Value,hide.Checked)){shortcut.Conflict();return;}
             DialogResult=DialogResult.OK;Close();
@@ -45,32 +46,32 @@ internal sealed class Readout : PanelForm {
     internal Readout(string title,string text,bool help=false):base(title,516,430) {
         StartPosition=FormStartPosition.CenterScreen;
         body.Multiline=true;body.ReadOnly=help;body.BackColor=Art.Surface;body.ForeColor=Art.Ink;
-        body.BorderStyle=BorderStyle.None;body.Bounds=R(24,24,468,322);body.MaxLength=0;
-        body.ScrollBars=ScrollBars.Vertical;body.Text=text;body.Font=Art.Font(D(15));Controls.Add(body);
+        body.BorderStyle=BorderStyle.None;BindBounds(body,new Rectangle(24,24,468,322));body.MaxLength=0;
+        body.ScrollBars=ScrollBars.Vertical;body.Text=text;BindFont(body,15);Controls.Add(body);
         body.Select(0,0);
         if(help) {
             AddRepositoryLink();
         }else{
-            convert=Add(Tool.Translate,"离线翻译",R(15,368,95,42),ConvertText,"中英互译，可先选中文字");
-            Add(Tool.Translate,"网页翻译",R(114,368,93,42),delegate{Web("https://www.bing.com/translator","必应翻译");});
-            Add(Tool.Save,"另存文本",R(211,368,91,42),delegate{
+            convert=Add(Tool.Translate,"离线翻译",new Rectangle(15,368,95,42),ConvertText,"中英互译，可先选中文字");
+            Add(Tool.Translate,"网页翻译",new Rectangle(114,368,93,42),delegate{Web("https://www.bing.com/translator","必应翻译");});
+            Add(Tool.Save,"另存文本",new Rectangle(211,368,91,42),delegate{
                 using(SaveFileDialog d=new SaveFileDialog{Filter="文本|*.txt",FileName=Images.Stamp,DefaultExt="txt"})
                     if(d.ShowDialog(this)==DialogResult.OK)File.WriteAllText(d.FileName,body.Text,System.Text.Encoding.UTF8);
             });
-            Add(Tool.Ok,"复制文字",R(399,368,101,42),delegate{CopyText(Chosen());DialogResult=DialogResult.OK;Close();}).Primary=true;
+            Add(Tool.Ok,"复制文字",new Rectangle(399,368,101,42),delegate{CopyText(Chosen());DialogResult=DialogResult.OK;Close();}).Primary=true;
         }
-        ActionButton quit=Add(Tool.Close,"关闭",R(help?430:313,368,help?71:80,42),Close);
+        ActionButton quit=Add(Tool.Close,"关闭",new Rectangle(help?430:313,368,help?71:80,42),Close);
         CancelButton=quit;
     }
     void AddRepositoryLink(){
-        Controls.Add(new Label{Text="GitHub 仓库",Bounds=R(16,365,318,20),ForeColor=Art.Muted,Font=Art.Font(D(13))});
+        var label=new Label{Text="GitHub 仓库",ForeColor=Art.Muted};
+        BindBounds(label,new Rectangle(16,365,318,20));BindFont(label,13);Controls.Add(label);
         LinkLabel link=new LinkLabel{
-            Text=RepositoryUrl,Bounds=R(16,386,318,25),Font=Art.Font(D(13)),
+            Text=RepositoryUrl,
             LinkColor=Color.FromArgb(5,119,64),ActiveLinkColor=Art.Ink,TabStop=true,
             AccessibleName="在默认浏览器中打开轻截的 GitHub 仓库",AccessibleDescription=RepositoryUrl
         };
-        int needed=link.GetPreferredSize(Size.Empty).Width;
-        if(needed>link.Width)link.Font=Art.Font((float)Math.Floor(link.Font.Size*link.Width/needed));
+        BindBounds(link,new Rectangle(16,386,318,25));BindFont(link,13,true);
         Tip.SetToolTip(link,"在默认浏览器中打开 "+RepositoryUrl);
         link.LinkClicked+=delegate{
             try{OpenBrowser(new ProcessStartInfo(RepositoryUrl){UseShellExecute=true});}
@@ -78,7 +79,7 @@ internal sealed class Readout : PanelForm {
         };
         Controls.Add(link);
         ActionButton copy=null;
-        copy=Add(Tool.CopyText,"复制链接",R(340,368,82,42),delegate{
+        copy=Add(Tool.CopyText,"复制链接",new Rectangle(340,368,82,42),delegate{
             CopyText(RepositoryUrl);copy.Text="已复制";
         });
         copy.Leave+=delegate{copy.Text="复制链接";};
@@ -108,11 +109,11 @@ internal sealed class Correction : PanelForm {
     readonly TextBox field=new TextBox();
     internal string Value{get{return field.Text.Trim();}}
     internal Correction(string text):base("校对这一行译文",458,162){
-        field.Bounds=R(17,16,424,77);field.Multiline=true;field.ScrollBars=ScrollBars.Vertical;
-        field.Text=text;field.Font=Art.Font(D(16));Controls.Add(field);
+        field.Multiline=true;field.ScrollBars=ScrollBars.Vertical;BindBounds(field,new Rectangle(17,16,424,77));
+        field.Text=text;BindFont(field,16);Controls.Add(field);
         StartPosition=FormStartPosition.CenterScreen;
-        CancelButton=Add(Tool.Close,"取消",R(257,106,87,39),Close);
-        ActionButton confirm=Add(Tool.Ok,"确定",R(351,106,90,39),delegate{
+        CancelButton=Add(Tool.Close,"取消",new Rectangle(257,106,87,39),Close);
+        ActionButton confirm=Add(Tool.Ok,"确定",new Rectangle(351,106,90,39),delegate{
             if(Value.Length==0)return;
             DialogResult=DialogResult.OK;Close();
         });
@@ -163,7 +164,12 @@ internal sealed class Pinned : Form {
         if(e.Button==MouseButtons.Left){if(e.Clicks==2){Close();return;}moving=true;Capture=true;anchor=Cursor.Position;initial=Location;}
     }
     protected override void OnMouseMove(MouseEventArgs e){if(moving)Location=new Point(initial.X+Cursor.Position.X-anchor.X,initial.Y+Cursor.Position.Y-anchor.Y);}
-    protected override void OnMouseUp(MouseEventArgs e){moving=false;Capture=false;}
+    protected override void WndProc(ref Message m){
+        if(moving&&Native.OtherButtonUp(m.Msg,MouseButtons.Left))return;
+        base.WndProc(ref m);
+    }
+    protected override void OnMouseCaptureChanged(EventArgs e){if(!Capture)moving=false;base.OnMouseCaptureChanged(e);}
+    protected override void OnMouseUp(MouseEventArgs e){if(e.Button==MouseButtons.Left){moving=false;Capture=false;}}
     protected override void OnMouseWheel(MouseEventArgs e) {
         if(ModifierKeys==Keys.Control)Opacity=Math.Max(.15,Math.Min(1,Opacity+Math.Sign(e.Delta)*.1));
         else ResizeTo(zoom*(e.Delta>0?1.15f:1/1.15f),e.Location);

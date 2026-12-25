@@ -14,6 +14,8 @@ internal partial class Editor {
         if(!scrolling)throw new Exception("Cannot start scroll capture");
     }
     internal void CheckScrollView(ScrollSmoke page,int offset){
+        if(preview.IsEmpty||!scrollLayout.Track.Contains(preview)||preview.IntersectsWith(tools))
+            throw new Exception("Missing or obscured scroll preview");
         for(int y=box.Top;y<box.Bottom;y+=10)for(int x=box.Left;x<box.Right;x+=10){
             Point p=new Point(x,y);
             IntPtr expected=Region.IsVisible(p)?Handle:page.Handle;
@@ -67,9 +69,10 @@ internal sealed class ScrollSmoke : Form {
     static void PaintWindows(){
         Application.DoEvents();Thread.Sleep(100);Application.DoEvents();
     }
-    void TryCapture(Rectangle area){
+    void TryCapture(Rectangle area,bool topBar=false){
         offset=0;Refresh();PaintWindows();
         using(Editor ed=new Editor(Images.Copy(Content,ClientRectangle),Bounds,new List<Rectangle>())){
+            if(topBar)area=Rectangle.FromLTRB(10,ed.D(65),Width-10,Height-8);
             ed.Show();ed.StartScrollCheck(area);PaintWindows();
             foreach(int y in new[]{0,89,177,266}){
                 offset=y;Refresh();PaintWindows();
@@ -84,6 +87,7 @@ internal sealed class ScrollSmoke : Form {
                 page.Show();Native.Round(page.Handle,false);
                 page.TryCapture(new Rectangle(50,80,458,275));
                 page.TryCapture(page.ClientRectangle);
+                page.TryCapture(page.ClientRectangle,true);
             }
             return 0;
         }catch(Exception ex){Console.WriteLine(ex);return 1;}

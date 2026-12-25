@@ -91,13 +91,19 @@ internal sealed class ShortcutBox : Control {
         AccessibleName="全局快捷键";AccessibleRole=AccessibleRole.Text;
         AccessibleDescription="按下组合键或功能键，按退格键清空";
         Cursor=Cursors.IBeam;
-        int inset=(int)Math.Round(4*Art.Scale()),side=Height-2*inset;
-        clear=new ActionButton(Tool.Close,"",new Rectangle(Width-side-inset,inset,side,side),
+        clear=new ActionButton(Tool.Close,"",Rectangle.Empty,
             delegate{Focus();Choose(Keys.None);}){Bare=true,TabStop=false,AccessibleName="清空快捷键"};
-        Controls.Add(clear);
+        Controls.Add(clear);PositionClear();
         tip.SetToolTip(clear,clear.AccessibleName);
         Choose(value);
     }
+    void PositionClear(){
+        if(clear==null)return;
+        int inset=(int)Math.Round(4*Art.Scale(this)),side=Math.Max(0,Height-2*inset);
+        clear.Bounds=new Rectangle(Width-side-inset,inset,side,side);
+    }
+    protected override void OnParentChanged(EventArgs e){base.OnParentChanged(e);PositionClear();}
+    protected override void OnResize(EventArgs e){base.OnResize(e);PositionClear();}
     internal void Choose(Keys key) {
         string problem=Hotkeys.Problem(key);
         if(problem==null)Value=key;
@@ -147,7 +153,7 @@ internal sealed class ShortcutBox : Control {
     }
     protected override void OnPaint(PaintEventArgs e) {
         Graphics g=e.Graphics;Art.Quality(g);
-        float u=Art.Scale();
+        float u=Art.Scale(this);
         Art.Stroke(g,new RectangleF(u,u,Width-2*u,Height-2*u),5*u,
             Error!=null?Art.Red:Focused?Art.Accent:Color.FromArgb(207,207,207),u);
         RectangleF line=new RectangleF(12*u,0,Width-50*u,Height);

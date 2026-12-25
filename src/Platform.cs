@@ -13,7 +13,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("轻截")]
 [assembly: AssemblyProduct("轻截")]
 [assembly: AssemblyDescription("独立截图与标注工具")]
-[assembly: AssemblyVersion("1.4.6.0")]
+[assembly: AssemblyVersion("1.4.7.0")]
 
 namespace QingJie {
 internal static class Native {
@@ -28,6 +28,8 @@ internal static class Native {
     [DllImport("user32.dll")] internal static extern bool PostMessage(IntPtr window,int message,IntPtr wp,IntPtr lp);
     [DllImport("user32.dll")] internal static extern bool SetProcessDpiAwarenessContext(IntPtr mode);
     [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point point,uint flags);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor,int type,out uint x,out uint y);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd,int attr,out Box rect,int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd,int attr,out int val,int size);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int attr,ref int val,int size);
@@ -38,10 +40,33 @@ internal static class Native {
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc,IntPtr lp);
     delegate bool EnumProc(IntPtr handle,IntPtr lp);
     [StructLayout(LayoutKind.Sequential)] struct Box { public int L,T,R,B; }
+    internal const int DpiChanged=0x02E0;
+    internal static Rectangle SuggestedBounds(IntPtr ptr){
+        if(ptr==IntPtr.Zero)return Rectangle.Empty;
+        Box b=(Box)Marshal.PtrToStructure(ptr,typeof(Box));
+        return Rectangle.FromLTRB(b.L,b.T,b.R,b.B);
+    }
+    internal static uint MonitorDpi(Point point){
+        uint x,y;
+        try{return GetDpiForMonitor(MonitorFromPoint(point,2),0,out x,out y)==0?x:0;}
+        catch(DllNotFoundException){return 0;}
+        catch(EntryPointNotFoundException){return 0;}
+    }
     internal static void Round(IntPtr h,bool enabled) {
         try { int value=enabled?2:1; DwmSetWindowAttribute(h,33,ref value,4); } catch {}
     }
     internal static void Drag(Control c) {ReleaseCapture();SendMessage(c.Handle,0xA1,(IntPtr)2,IntPtr.Zero);}
+    // WinForms drops capture after dispatching MouseUp, even when our event handler ignores it.
+    internal static bool OtherButtonUp(int message,MouseButtons dragButton){
+        if(dragButton==MouseButtons.None)return false;
+        switch(message){
+        case 0x202:return dragButton!=MouseButtons.Left;
+        case 0x205:return dragButton!=MouseButtons.Right;
+        case 0x208:return dragButton!=MouseButtons.Middle;
+        case 0x20C:return true; // X buttons never start a drag
+        default:return false;
+        }
+    }
     internal static List<Rectangle> Windows(Rectangle area) {
         List<Rectangle> result=new List<Rectangle>();
         IntPtr shell=GetShellWindow();
@@ -73,22 +98,25 @@ internal static class Images {
     internal static Bitmap Copy(Image src, Rectangle r) {
         if(r.Width<1||r.Height<1||r.Width>32000||r.Height>32000||(long)r.Width*r.Height>65000000)
             throw new InvalidOperationException("图片尺寸过大，请缩小范围后重试。");
-        Bitmap result=new Bitmap(r.Width,r.Height,PixelFormat.Format32bppRgb);
-        using(Graphics g=Graphics.FromImage(result)) {
-            g.Clear(Color.White);
-            g.DrawImage(src,new Rectangle(0,0,r.Width,r.Height),r,GraphicsUnit.Pixel);
-        }
-        return result;
+        return Draw(src,r,r.Size,false);
     }
     internal static Bitmap Copy(Image src) {return Copy(src,new Rectangle(Point.Empty,src.Size));}
     internal static Bitmap Resize(Image src,int w,int h) {
-        Bitmap b=new Bitmap(w,h,PixelFormat.Format32bppRgb);
-        using(Graphics g=Graphics.FromImage(b)) {
-            g.Clear(Color.White); g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-            g.PixelOffsetMode=PixelOffsetMode.Half;
-            g.DrawImage(src,new Rectangle(0,0,w,h),new Rectangle(Point.Empty,src.Size),GraphicsUnit.Pixel);
-        }
-        return b;
+        return Draw(src,new Rectangle(Point.Empty,src.Size),new Size(w,h),true);
+    }
+    static Bitmap Draw(Image src,Rectangle source,Size size,bool resize){
+        Bitmap result=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppRgb);
+        try{
+            using(Graphics g=Graphics.FromImage(result)){
+                g.Clear(Color.White);
+                if(resize){
+                    g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode=PixelOffsetMode.Half;
+                }
+                g.DrawImage(src,new Rectangle(Point.Empty,size),source,GraphicsUnit.Pixel);
+            }
+            return result;
+        }catch{result.Dispose();throw;}
     }
     internal static bool Save(IWin32Window owner,Bitmap bitmap) {
         using(SaveFileDialog dialog=new SaveFileDialog()) {
@@ -122,11 +150,17 @@ internal static class Program {
         AppDomain.CurrentDomain.AssemblyResolve+=delegate(object sender,ResolveEventArgs a) {
             string library=new AssemblyName(a.Name).Name;
             if(library!="zxing"&&library!="Microsoft.Web.WebView2.Core")return null;
-            using(Stream res=Assembly.GetExecutingAssembly().GetManifestResourceStream(library+".dll"))
-            using(MemoryStream m=new MemoryStream()) {res.CopyTo(m);return Assembly.Load(m.ToArray());}
+            using(Stream res=Assembly.GetExecutingAssembly().GetManifestResourceStream(library+".dll")){
+                if(res==null)return null;
+                using(MemoryStream m=new MemoryStream()){res.CopyTo(m);return Assembly.Load(m.ToArray());}
+            }
         };
     }
     [STAThread] static void Main(string[] args) {
+        try{Run(args);}
+        finally{Art.DisposeBrandIcons();}
+    }
+    static void Run(string[] args){
         Resolve();
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         Application.ThreadException+=delegate(object sender,ThreadExceptionEventArgs a){Images.Error(Form.ActiveForm,a.Exception);};

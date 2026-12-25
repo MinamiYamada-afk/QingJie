@@ -47,7 +47,7 @@ internal sealed class ReviewWindow : PanelForm {
         Body.Multiline=true;Body.WordWrap=true;Body.ScrollBars=ScrollBars.None;
         Body.AcceptsReturn=true;
         Body.BorderStyle=BorderStyle.None;Body.BackColor=canvas.BackColor;
-        Body.ForeColor=Color.FromArgb(20,20,20);Body.Font=Art.Font(D(13));Body.HideSelection=true;
+        Body.ForeColor=Color.FromArgb(20,20,20);BindFont(Body,13);Body.HideSelection=true;
         Body.MaxLength=int.MaxValue;Body.ShortcutsEnabled=true;
         Body.TextChanged+=delegate{Remap();UpdateScroll();};
         Body.SelectionUpdated+=delegate{
@@ -132,6 +132,21 @@ internal sealed class ReviewWindow : PanelForm {
         WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;
     }
     protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Arrange();}
+    protected override void ResizeForDpi(float previous,Rectangle suggested){
+        if(!ready||previous<=0)return;
+        float ratio=U/previous;
+        collapsedWidth=(int)Math.Round(collapsedWidth*ratio);
+        if(suggested.IsEmpty)suggested=new Rectangle(Location,new Size((int)Math.Round(Width*ratio),(int)Math.Round(Height*ratio)));
+        Rectangle work=Screen.FromRectangle(suggested).WorkingArea;
+        MaximizedBounds=work;
+        MinimumSize=new Size(Math.Min(D(590),work.Width),Math.Min(D(315),work.Height));
+        if(WindowState==FormWindowState.Normal){
+            int w=Math.Min(work.Width,Math.Max(MinimumSize.Width,suggested.Width));
+            int h=Math.Min(work.Height,Math.Max(MinimumSize.Height,suggested.Height));
+            Bounds=new Rectangle(Art.Clamp(suggested.X,work.Left,work.Right-w),Art.Clamp(suggested.Y,work.Top,work.Bottom-h),w,h);
+        }
+        Arrange();
+    }
     protected override void OnPaint(PaintEventArgs e){
         base.OnPaint(e);if(!ready)return;
         Graphics g=e.Graphics;int h=D(40);
@@ -310,7 +325,13 @@ internal sealed class ReviewWindow : PanelForm {
         return base.ProcessCmdKey(ref m,key);
     }
     protected override void Dispose(bool disposing){
-        if(disposing){ready=false;Body.SelectionUpdated=null;animation.Dispose();if(Body.ContextMenuStrip!=null)Body.ContextMenuStrip.Dispose();if(translated!=null)translated.Dispose();}
+        if(disposing){
+            ready=false;Body.SelectionUpdated=null;
+            canvas.Pick=null;canvas.Document=null;canvas.Picture=null;
+            animation.Dispose();
+            if(Body.ContextMenuStrip!=null)Body.ContextMenuStrip.Dispose();
+            if(translated!=null)translated.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

@@ -1,10 +1,12 @@
 <img src="src/AppIcon.png" alt="轻截的羽毛取景框图标" width="84" height="84">
 
-# 轻截 1.4.6
+# 轻截 1.4.7
 
 Windows 10 / 11 x64 的独立截图工具，支持中英离线翻译、标注、滚动截图、桌面贴图、文字提取和二维码识别。无需登录。
 
 [下载已发布的便携版](https://github.com/MinamiYamada-afk/QingJie/releases/latest) · [使用说明](release/使用说明.txt) · [第三方组件](THIRD-PARTY.md)
+
+1.4.7 修复了审阅窗口在图片或布局未就绪时崩溃、误松其他鼠标按键打断框选，以及长截图工具栏靠上时预览消失的问题。窗口和菜单会随显示器缩放调整，设置期间暂停贴图编辑。此版本还改进了剪贴板和拖放异常处理，并修复了字体、图片和离线翻译资源未及时释放的问题。
 
 在主窗口按 **F1** 或点击底部的 **ⓘ**，打开「关于轻截与使用帮助」。点击底部的 [GitHub 仓库地址](https://github.com/MinamiYamada-afk/QingJie) 即可在默认浏览器中查看项目，也可以点「复制链接」。
 
@@ -80,6 +82,8 @@ Windows 10 / 11 x64 的独立截图工具，支持中英离线翻译、标注、
 ~~~powershell
 .\build\Tests.exe --translate
 ~~~
+
+安装了 Node.js 时，可选运行 `node tests\WorkerCleanup.js`。它会模拟翻译成功、资源分配失败及结果转换异常，检查每个已分配的句柄是否都释放一次。
 
 运行 `.\build\Tests.exe --ocr-benchmark` 可生成 14 张合成样图，逐行核对 168 条识别结果并记录每张图的耗时。明细写入 `build\ocr-quality.tsv`。完全匹配要求大小写、空格和标点也一致。结果会受系统、字体和语言包影响。
 

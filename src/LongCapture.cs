@@ -65,9 +65,17 @@ internal sealed class ScrollLayout {
             }
         }
         Rectangle track=Rectangle.FromLTRB(x,bounds.Top,x+width,cap);
-        if(track.IntersectsWith(Bar))track.Height=Bar.Top-gap-track.Top;
-        if(track.IntersectsWith(Hint)&&Hint.Top>track.Top+track.Height/2)track.Height=Hint.Top-gap-track.Top;
-        if(track.IntersectsWith(Hint))track=Rectangle.FromLTRB(track.Left,Hint.Bottom+gap,track.Right,track.Bottom);
+        // Keep the largest contiguous interval, including the space below a top toolbar.
+        Rectangle first=Bar.Top<=Hint.Top?Bar:Hint,second=Bar.Top<=Hint.Top?Hint:Bar;
+        int top=track.Top,best=0,start=top;
+        foreach(Rectangle obstacle in new[]{first,second}){
+            if(!track.IntersectsWith(obstacle))continue;
+            int available=obstacle.Top-gap-top;
+            if(available>best){best=available;start=top;}
+            top=Math.Max(top,obstacle.Bottom+gap);
+        }
+        if(track.Bottom-top>best){best=track.Bottom-top;start=top;}
+        track=new Rectangle(track.Left,start,track.Width,best);
         if(track.Height>D(40)){
             int fit=Math.Max(1,(int)((double)track.Height*box.Width/box.Height));
             if(fit<track.Width){

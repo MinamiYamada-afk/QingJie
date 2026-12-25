@@ -18,13 +18,15 @@ internal sealed partial class ReviewCanvas : Control {
     PointF pan,panStart;
     float scale;
     bool moving;
+    MouseButtons dragButton;
     internal ReviewCanvas(){
         DoubleBuffered=true;ResizeRedraw=true;BackColor=Color.FromArgb(247,247,247);
         TabStop=true;Cursor=Cursors.Hand;
     }
-    int ImageWidth {get{return turns%2==0?Picture.Width:Picture.Height;}}
-    int ImageHeight {get{return turns%2==0?Picture.Height:Picture.Width;}}
-    internal float Zoom {get{return scale>0?scale:Math.Min(Width/(float)ImageWidth,Height/(float)ImageHeight);}}
+    bool Ready {get{return Picture!=null&&Width>0&&Height>0;}}
+    int ImageWidth {get{return Picture==null?0:turns%2==0?Picture.Width:Picture.Height;}}
+    int ImageHeight {get{return Picture==null?0:turns%2==0?Picture.Height:Picture.Width;}}
+    internal float Zoom {get{return !Ready?0:scale>0?scale:Math.Min(Width/(float)ImageWidth,Height/(float)ImageHeight);}}
     internal void Fit(){scale=0;pan=PointF.Empty;Invalidate();}
     internal void Rotate(){turns=(turns+1)%4;Fit();}
     internal Bitmap Export(){
@@ -42,25 +44,31 @@ internal sealed partial class ReviewCanvas : Control {
         Constrain();Invalidate();
     }
     void Constrain(){
-        if(Picture==null)return;
+        if(!Ready)return;
         float dx=Math.Max(0,(ImageWidth*Zoom-Width)/2),dy=Math.Max(0,(ImageHeight*Zoom-Height)/2);
         pan.X=Math.Max(-dx,Math.Min(dx,pan.X));pan.Y=Math.Max(-dy,Math.Min(dy,pan.Y));
     }
     internal Matrix Placement(){
         Matrix m=new Matrix();
+        if(!Ready)return m;
         m.Translate(Width/2f+pan.X,Height/2f+pan.Y);
         m.Scale(Zoom,Zoom);m.Rotate(turns*90);
         m.Translate(-Picture.Width/2f,-Picture.Height/2f);
         return m;
     }
-    PointF ImagePoint(Point point){
+    bool TryImagePoint(Point point,out PointF result){
+        result=PointF.Empty;
+        if(!Ready)return false;
         PointF[] p={point};
-        using(Matrix m=Placement()){m.Invert();m.TransformPoints(p);}
-        return p[0];
+        using(Matrix m=Placement()){
+            if(!m.IsInvertible)return false;
+            m.Invert();m.TransformPoints(p);
+        }
+        result=p[0];return true;
     }
     internal void Highlight(int start,int length,bool reveal){
         Highlights=Document==null?new List<RectangleF>():Document.Regions(start,length);
-        if(reveal&&Highlights.Count>0){
+        if(reveal&&Ready&&Highlights.Count>0){
             RectangleF r=Highlights[0];
             PointF[] p={new PointF(r.Left+r.Width/2,r.Top+r.Height/2)};
             using(Matrix transform=Placement())transform.TransformPoints(p);
@@ -72,7 +80,7 @@ internal sealed partial class ReviewCanvas : Control {
     }
     protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);Constrain();}
     protected override void OnPaint(PaintEventArgs e){
-        if(Picture==null||Width<1||Height<1)return;
+        if(!Ready)return;
         Graphics g=e.Graphics;GraphicsState state=g.Save();
         using(Matrix transform=Placement())g.Transform=transform;
         g.InterpolationMode=Zoom<1?InterpolationMode.HighQualityBicubic:InterpolationMode.HighQualityBilinear;
@@ -86,45 +94,57 @@ internal sealed partial class ReviewCanvas : Control {
                 foreach(RectangleF highlight in Highlights)g.FillRectangle(tint,highlight);
         }
         g.Restore(state);
-        if(Busy)Art.Progress(g,ClientRectangle,Art.Scale(),"翻译中");
+        if(Busy)Art.Progress(g,ClientRectangle,Art.Scale(this),"翻译中");
     }
     protected override void OnMouseWheel(MouseEventArgs e){ZoomAt(e.Delta>0?1.2f:1/1.2f,e.Location);}
     protected override void OnMouseDown(MouseEventArgs e){
+        if(Busy||dragButton!=MouseButtons.None||e.Button!=MouseButtons.Left&&e.Button!=MouseButtons.Middle)return;
+        PointF p;
+        if(!TryImagePoint(e.Location,out p))return;
         Focus();
-        if(Busy||e.Button!=MouseButtons.Left&&e.Button!=MouseButtons.Middle)return;
-        PointF p=ImagePoint(e.Location);
-        TextSelection.Row hit=Document==null||e.Button==MouseButtons.Middle?null:Document.Find(p,false);
+        var pick=e.Button==MouseButtons.Left?Pick:null;
+        TextSelection.Row hit=Document==null||pick==null?null:Document.Find(p,false);
         if(hit!=null){
-            if(e.Clicks==2){Pick(hit.Start,hit.Length);return;}
-            anchor=hit.Position(p.X);selecting=true;Capture=true;
-            Pick(anchor,0);return;
+            if(e.Clicks==2){pick(hit.Start,hit.Length);return;}
+            anchor=hit.Position(p.X);dragButton=e.Button;selecting=true;Capture=true;
+            pick(anchor,0);return;
         }
-        if(Pick!=null&&e.Button==MouseButtons.Left)Pick(0,0);
+        if(pick!=null)pick(0,0);
         if(e.Clicks==2){if(scale==0)ZoomAt(0,e.Location);else Fit();return;}
-        down=e.Location;panStart=pan;Capture=true;moving=true;
+        down=e.Location;panStart=pan;dragButton=e.Button;moving=true;Capture=true;
+    }
+    protected override void WndProc(ref Message m){
+        if(Native.OtherButtonUp(m.Msg,dragButton))return;
+        base.WndProc(ref m);
     }
     protected override void OnMouseCaptureChanged(EventArgs e){
-        if(!Capture){moving=false;selecting=false;}base.OnMouseCaptureChanged(e);
+        if(!Capture){moving=false;selecting=false;dragButton=MouseButtons.None;}base.OnMouseCaptureChanged(e);
     }
     void Extend(Point at){
-        if(Document==null)return;
-        PointF p=ImagePoint(at);
+        var pick=Pick;
+        PointF p;
+        if(Document==null||pick==null||!TryImagePoint(at,out p))return;
         TextSelection.Row hit=Document.Find(p,true);
         if(hit==null)return;
         int last=hit.Position(p.X);
-        Pick(Math.Min(anchor,last),Math.Abs(last-anchor));
+        pick(Math.Min(anchor,last),Math.Abs(last-anchor));
     }
     protected override void OnMouseMove(MouseEventArgs e){
         if(selecting){Extend(e.Location);return;}
         if(!moving){
-            Cursor=Document!=null&&Document.Find(ImagePoint(e.Location),false)!=null?Cursors.IBeam:Cursors.Hand;
+            PointF p;
+            Cursor=Document!=null&&Pick!=null&&TryImagePoint(e.Location,out p)&&Document.Find(p,false)!=null?Cursors.IBeam:Cursors.Hand;
             return;
         }
+        if(!Ready)return;
         pan=new PointF(panStart.X+e.X-down.X,panStart.Y+e.Y-down.Y);Constrain();Invalidate();
     }
     protected override void OnMouseUp(MouseEventArgs e){
-        if(selecting)Extend(e.Location);
-        moving=false;selecting=false;Capture=false;
+        if(dragButton!=MouseButtons.None){
+            if(e.Button!=dragButton)return;
+            if(selecting)Extend(e.Location);
+            moving=false;selecting=false;dragButton=MouseButtons.None;Capture=false;
+        }
         base.OnMouseUp(e);
     }
 }

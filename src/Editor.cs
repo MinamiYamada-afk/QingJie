@@ -23,6 +23,7 @@ internal partial class Editor : Form {
     readonly Timer noticeTimer=new Timer{Interval=2450};
     enum Dragging {None,Choose,Move,Resize,Draw,Mark,Pan}
     Dragging drag;
+    MouseButtons dragButton;
     Point start,down,oldOrigin;
     Rectangle before;
     int handle=-1,marked=-1,editing=-1;
@@ -40,7 +41,7 @@ internal partial class Editor : Form {
         BackColor=Color.FromArgb(40,46,49);DoubleBuffered=true;
         SetStyle(ControlStyles.ResizeRedraw|ControlStyles.AllPaintingInWmPaint|ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer,true);
         MaximumSize=screen.Size;Bounds=screen;
-        units=Math.Max(.78f,Math.Min(Art.Scale(),Screen.FromPoint(Cursor.Position).Bounds.Width/800f));
+        units=Math.Max(.78f,Math.Min(Art.Scale(Cursor.Position),Screen.FromPoint(Cursor.Position).Bounds.Width/800f));
         mouse=new Point(Cursor.Position.X-desk.X,Cursor.Position.Y-desk.Y);
         if(!live){
             zoom=Math.Min(1,Math.Min((Width-D(64))/(float)full.Width,(Height-D(208))/(float)full.Height));
@@ -202,7 +203,7 @@ internal partial class Editor : Form {
         bool wasText=editor!=null;
         if(wasText)CommitText();
         down=e.Location;start=Limit(ToImage(mouse),full);before=box;oldOrigin=origin;
-        if(!live&&(e.Button==MouseButtons.Middle||space)){drag=Dragging.Pan;Capture=true;return;}
+        if(!live&&(e.Button==MouseButtons.Middle||space)){drag=Dragging.Pan;dragButton=e.Button;Capture=true;return;}
         if(e.Button!=MouseButtons.Left)return;
         if(chosen&&e.Clicks>1&&box.Contains(start)&&GripAt(mouse)<0){
             int i=MarkAt(start);
@@ -213,7 +214,7 @@ internal partial class Editor : Form {
         int grip=chosen?GripAt(mouse):-1;
         int hit=grip>=0?marked:chosen?DirectMark(start):-1;
         handle=chosen?OnHandle(mouse):-1;
-        if(hit>=0&&(grip>=0||handle<0)){StartMark(hit,grip);Capture=true;Invalidate();return;}
+        if(hit>=0&&(grip>=0||handle<0)){StartMark(hit,grip);dragButton=e.Button;Capture=true;Invalidate();return;}
         marked=-1;
         if(handle!=-1){drag=Dragging.Resize;}
         else if(!chosen||!box.Contains(start)){
@@ -229,7 +230,7 @@ internal partial class Editor : Form {
             if(current==Tool.Pen||current==Tool.Highlight||current==Tool.Mosaic&&Mode==0)draft.Path.Add(start);
             drag=Dragging.Draw;
         }
-        Capture=true;Invalidate();
+        dragButton=e.Button;Capture=true;Invalidate();
     }
     void MoveBox(int x,int y,Rectangle src){
         box=new Rectangle(Art.Clamp(src.X+x,0,full.Width-src.Width),Art.Clamp(src.Y+y,0,full.Height-src.Height),src.Width,src.Height);
@@ -291,8 +292,12 @@ internal partial class Editor : Form {
         }
         base.OnMouseLeave(e);
     }
+    protected override void WndProc(ref Message m){
+        if(Native.OtherButtonUp(m.Msg,dragButton))return;
+        base.WndProc(ref m);
+    }
     protected override void OnMouseUp(MouseEventArgs e) {
-        if(drag==Dragging.None||working)return;
+        if(drag==Dragging.None||working||e.Button!=dragButton)return;
         mouse=e.Location;DragMove(mouse);
         if(drag==Dragging.Choose){
             if(box.Width<2||box.Height<2)box=live?Suggest(down):full;
@@ -306,7 +311,7 @@ internal partial class Editor : Form {
         }else if(drag==Dragging.Mark){
             if(mouse!=down)layers.Change(draft,marked);else layers.Render();
         }
-        draft=null;drag=Dragging.None;Capture=false;toolOrigin=mouse;
+        draft=null;drag=Dragging.None;dragButton=MouseButtons.None;Capture=false;toolOrigin=mouse;
         LayoutBar();CursorAt(mouse);Invalidate();AutoTranslate();
     }
     protected override void OnMouseCaptureChanged(EventArgs e) {
@@ -316,7 +321,7 @@ internal partial class Editor : Form {
     void CancelDrag(){
         if(drag==Dragging.Mark)layers.Render();
         if(drag==Dragging.Choose)chosen=false;
-        box=before;drag=Dragging.None;draft=null;Capture=false;marked=-1;LayoutBar();Invalidate();
+        box=before;drag=Dragging.None;dragButton=MouseButtons.None;draft=null;Capture=false;marked=-1;LayoutBar();Invalidate();
     }
     void ConstrainOrigin(){
         int x=(int)Math.Round(zoom*full.Width),y=(int)Math.Round(zoom*full.Height);

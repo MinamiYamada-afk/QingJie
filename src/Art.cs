@@ -12,6 +12,24 @@ internal enum Tool {
     Full, Trash, Line, Crop, Up, Down, Translate, Original, CopyText, Edit,
     Previous, Next, ZoomIn, ZoomOut, ActualSize, Rotate, Maximize, Restore, Extract
 }
+// Only dispose fonts allocated here. Inherited and system fonts belong to WinForms.
+internal sealed class ControlFont {
+    readonly Control owner;
+    Font owned;
+    internal ControlFont(Control control){
+        owner=control;
+        owner.Disposed+=delegate{if(owned!=null){owned.Dispose();owned=null;}};
+    }
+    internal void Set(float pixels,bool bold=false){
+        if(owned!=null&&owned.Size==pixels&&owned.Bold==bold)return;
+        Font previous=owned;
+        Font next=Art.Font(pixels,bold);
+        try{owner.Font=next;}
+        catch{next.Dispose();throw;}
+        owned=next;
+        if(previous!=null)previous.Dispose();
+    }
+}
 internal static class Art {
     internal static readonly Color Ink = Color.FromArgb(38,38,38), Muted = Color.FromArgb(102,102,102),
         Accent = Color.FromArgb(7,181,91), Bright = Color.FromArgb(7,193,96),
@@ -19,6 +37,23 @@ internal static class Art {
         Surface = Color.FromArgb(246,246,246), Red = Color.FromArgb(240,72,69);
     internal static int Clamp(int n,int a,int b) { return Math.Max(a,Math.Min(b,n)); }
     internal static float Scale() { try { return Math.Max(1f,NativeDpi()/96f); } catch { return 1; } }
+    internal static float Scale(Point point){
+        uint dpi=Native.MonitorDpi(point);
+        return dpi>0?dpi/96f:Scale();
+    }
+    internal static float WindowScale(Control c){
+        if(c.IsHandleCreated){
+            try{
+                uint dpi=Native.GetDpiForWindow(c.Handle);
+                if(dpi>0)return dpi/96f;
+            }catch(EntryPointNotFoundException){}
+        }
+        return Scale(Cursor.Position);
+    }
+    internal static float Scale(Control c){
+        PanelForm panel=c.FindForm() as PanelForm;
+        return panel!=null?panel.U:WindowScale(c);
+    }
     [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetDpiForSystem")] static extern uint NativeDpi();
     internal static Font Font(float n, bool bold=false) { return new Font("Microsoft YaHei UI",n,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel); }
     internal static GraphicsPath Rounded(RectangleF r,float radius) {
@@ -73,6 +108,12 @@ internal static class Art {
                 logos.Add(size,icon);
             }
             return icon;
+        }
+    }
+    internal static void DisposeBrandIcons(){
+        lock(logos){
+            foreach(Icon icon in logos.Values)icon.Dispose();
+            logos.Clear();
         }
     }
     internal static void Logo(Graphics g,RectangleF r) {

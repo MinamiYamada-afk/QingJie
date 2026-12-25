@@ -23,7 +23,7 @@ internal sealed class ActionButton : Button {
     protected override void OnMouseUp(MouseEventArgs e){pressed=false;Invalidate();base.OnMouseUp(e);}
     protected override void OnPaint(PaintEventArgs e){
         Graphics g=e.Graphics;Art.Quality(g);
-        float u=Art.Scale(),w=Width,h=Height;
+        float u=Art.Scale(this),w=Width,h=Height;
         Color bg=Primary?(pressed?Color.FromArgb(5,155,77):hover?Color.FromArgb(18,181,95):Art.Bright):
             pressed?Art.Border:hover?(Danger?Art.Red:Color.FromArgb(244,244,244)):Bare?Parent.BackColor:Color.White;
         Color c=Enabled?(Primary||Danger&&hover?Color.White:Art.Ink):Color.Silver;
@@ -52,27 +52,72 @@ internal sealed class ActionButton : Button {
     }
 }
 internal class PanelForm : Form {
-    internal readonly float U=Art.Scale();
+    internal float U {get;private set;}
+    readonly Size logicalSize;
+    readonly List<Action> dpiUpdates=new List<Action>();
     internal readonly ToolTip Tip=new ToolTip{InitialDelay=350,ReshowDelay=100,ShowAlways=true};
     internal int D(float x){return (int)Math.Round(x*U);}
     internal Rectangle R(float x,float y,float w,float h){return new Rectangle(D(x),D(y),D(w),D(h));}
     internal PanelForm(string title,int w,int h,bool frameless=false) {
+        U=Art.Scale(Cursor.Position);logicalSize=new Size(w,h);
         Text=title;Icon=Images.AppIcon;AutoScaleMode=AutoScaleMode.None;
-        Font=Art.Font(D(14));ForeColor=Art.Ink;
+        BindFont(this,14);ForeColor=Art.Ink;
         BackColor=Color.White;DoubleBuffered=true;KeyPreview=true;
         FormBorderStyle=frameless?FormBorderStyle.None:FormBorderStyle.FixedDialog;
         MaximizeBox=MinimizeBox=false;StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(D(w),D(h));
         ShowInTaskbar=frameless;
     }
-    internal ActionButton Add(Tool t,string label,Rectangle r,Action a,string tip=""){
-        ActionButton b=new ActionButton(t,label,r,a);Controls.Add(b);
+    // Always start from logical pixels so repeated monitor changes do not accumulate rounding errors.
+    protected void BindBounds(Control control,Rectangle logical){
+        Action update=delegate{control.Bounds=R(logical.X,logical.Y,logical.Width,logical.Height);};
+        update();dpiUpdates.Add(update);
+    }
+    protected void BindFont(Control control,int pixels,bool fit=false){
+        var font=new ControlFont(control);
+        Action update=delegate{
+            font.Set(D(pixels));
+            if(!fit)return;
+            int width=control.GetPreferredSize(Size.Empty).Width;
+            if(width>control.Width)font.Set(Math.Max(1,(float)Math.Floor(control.Font.Size*control.Width/width)));
+        };
+        update();dpiUpdates.Add(update);
+    }
+    internal ActionButton Add(Tool t,string label,Rectangle logical,Action a,string tip=""){
+        ActionButton b=new ActionButton(t,label,Rectangle.Empty,a);
+        if(!logical.IsEmpty)BindBounds(b,logical);
+        Controls.Add(b);
         if(tip.Length!=0){Tip.SetToolTip(b,tip);b.AccessibleName=tip;}
         return b;
     }
     internal void Caption(Graphics g,string s,Rectangle r,float n,bool bold=false,Color? color=null) {
         Art.Label(g,s,r,D(n),color??Art.Ink,bold,StringAlignment.Near);
     }
-    protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e); Native.Round(Handle,true);}
+    protected override void OnHandleCreated(EventArgs e){
+        base.OnHandleCreated(e);Native.Round(Handle,true);
+        ApplyWindowScale(Art.WindowScale(this),Rectangle.Empty);
+    }
+    protected override void WndProc(ref Message m){
+        if(m.Msg==Native.DpiChanged){
+            ApplyWindowScale((m.WParam.ToInt64()&0xffff)/96f,Native.SuggestedBounds(m.LParam));
+            m.Result=IntPtr.Zero;return;
+        }
+        base.WndProc(ref m);
+    }
+    internal void ApplyWindowScale(float scale,Rectangle suggested){
+        if(scale<=0||scale==U||Disposing||IsDisposed)return;
+        float previous=U;
+        SuspendLayout();
+        try{
+            U=scale;
+            foreach(Action update in dpiUpdates)update();
+            ResizeForDpi(previous,suggested);
+        }finally{ResumeLayout(true);}
+        Invalidate(true);
+    }
+    protected virtual void ResizeForDpi(float previous,Rectangle suggested){
+        if(!suggested.IsEmpty)Location=suggested.Location;
+        ClientSize=new Size(D(logicalSize.Width),D(logicalSize.Height));
+    }
     protected override void OnMouseDown(MouseEventArgs e) {
         if(e.Button==MouseButtons.Left && FormBorderStyle==FormBorderStyle.None)Native.Drag(this);
         base.OnMouseDown(e);
@@ -85,6 +130,7 @@ internal sealed class Home : PanelForm {
     internal bool HideWindow=true;
     internal int Delay;
     bool active,exiting,busy,restoreOnCancel,quickTranslate;
+    bool CanEdit {get{return !busy&&!exiting&&preferences==null&&Enabled;}}
     NotifyIcon tray;
     readonly string cfg;
     Prefs preferences;
@@ -94,21 +140,35 @@ internal sealed class Home : PanelForm {
         BackColor=Color.White;AllowDrop=true;
         cfg=settingsFile??Path.Combine(Images.DataDir,"settings.ini");
         ReadPrefs();
-        capture=Add(Tool.Capture,"截图",R(17,52,218,48),delegate{Snap(Delay);});
+        capture=Add(Tool.Capture,"截图",new Rectangle(17,52,218,48),delegate{Snap(Delay);});
         capture.Primary=true;
-        Add(Tool.Translate,"翻译",R(241,52,76,48),delegate{Snap(Delay,true);},"框选后直接离线翻译");
-        Add(Tool.Min,"",R(259,6,32,30),Hide,"最小化到托盘").Bare=true;
-        ActionButton close=Add(Tool.Close,"",R(294,6,32,30),ExitApp,"退出轻截");
+        Add(Tool.Translate,"翻译",new Rectangle(241,52,76,48),delegate{Snap(Delay,true);},"框选后直接离线翻译");
+        Add(Tool.Min,"",new Rectangle(259,6,32,30),Hide,"最小化到托盘").Bare=true;
+        ActionButton close=Add(Tool.Close,"",new Rectangle(294,6,32,30),ExitApp,"退出轻截");
         close.Bare=close.Danger=true;
-        delay=Add(Tool.Clock,"",R(10,113,91,34),DelayMenu,"设置截图延时");delay.Bare=true;
-        Add(Tool.Folder,"",R(119,113,40,34),OpenImage,"打开图片  Ctrl + O").Bare=true;
-        Add(Tool.Paste,"",R(172,113,40,34),Paste,"从剪贴板粘贴图片  Ctrl + V").Bare=true;
-        Add(Tool.Info,"",R(225,113,40,34),Help,"关于轻截与使用帮助  F1").Bare=true;
-        Add(Tool.Settings,"",R(278,113,40,34),Settings,"快捷键与设置").Bare=true;
+        delay=Add(Tool.Clock,"",new Rectangle(10,113,91,34),DelayMenu,"设置截图延时");delay.Bare=true;
+        Add(Tool.Folder,"",new Rectangle(119,113,40,34),OpenImage,"打开图片  Ctrl + O").Bare=true;
+        Add(Tool.Paste,"",new Rectangle(172,113,40,34),Paste,"从剪贴板粘贴图片  Ctrl + V").Bare=true;
+        Add(Tool.Info,"",new Rectangle(225,113,40,34),Help,"关于轻截与使用帮助  F1").Bare=true;
+        Add(Tool.Settings,"",new Rectangle(278,113,40,34),Settings,"快捷键与设置").Bare=true;
         RefreshControls();
         wait.Tick+=delegate {wait.Stop();Take();};
-        DragEnter+=delegate(object s,DragEventArgs e){if(e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
-        DragDrop+=delegate(object s,DragEventArgs e){string[] f=(string[])e.Data.GetData(DataFormats.FileDrop);if(f!=null&&f.Length>0)OpenFile(f[0]);};
+        DragEnter+=delegate(object s,DragEventArgs e){
+            e.Effect=DragDropEffects.None;
+            try{
+                if(CanEdit&&e.Data!=null&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=e.AllowedEffect&DragDropEffects.Copy;
+            }catch(System.Runtime.InteropServices.ExternalException){}
+        };
+        DragDrop+=delegate(object s,DragEventArgs e){
+            try{
+                string file=DroppedFile(e.Data);
+                if(file!=null)OpenFile(file);
+            }catch(Exception ex){Images.Error(this,ex);}
+        };
+    }
+    internal static string DroppedFile(IDataObject data){
+        string[] files=data==null?null:data.GetData(DataFormats.FileDrop) as string[];
+        return files!=null&&files.Length>0&&!string.IsNullOrWhiteSpace(files[0])?files[0]:null;
     }
     void ReadPrefs(){
         try{
@@ -237,7 +297,7 @@ internal sealed class Home : PanelForm {
         return new Readout("关于轻截与使用帮助",text,true);
     }
     void Snap(int seconds,bool translate=false){
-        if(busy||exiting||!Enabled||preferences!=null)return;
+        if(!CanEdit)return;
         restoreOnCancel=Visible;quickTranslate=translate;
         busy=true;if(HideWindow)Hide();
         wait.Interval=seconds==0?175:seconds*1000;wait.Start();
@@ -256,17 +316,20 @@ internal sealed class Home : PanelForm {
             if(f.ShowDialog(this)==DialogResult.OK)OpenFile(f.FileName);
         }
     }
-    void OpenFile(string path){
-        if(busy)return;
-        try{using(Image img=Image.FromFile(path))EditImage(Images.Copy(img));}catch(Exception ex){Images.Error(this,ex);}
-    }
-    void Paste(){
-        if(busy)return;
-        using(Image img=Clipboard.GetImage()){
-            if(img==null){MessageBox.Show(this,"剪贴板里没有图片。","轻截");return;}EditImage(Images.Copy(img));
-        }
+    void OpenFile(string path){ImportImage(()=>Image.FromFile(path),ImportError);}
+    void Paste(){ImportImage(Clipboard.GetImage,ImportError);}
+    void ImportError(Exception ex){Images.Error(this,ex);}
+    internal void ImportImage(Func<Image> read,Action<Exception> report){
+        if(!CanEdit)return;
+        try{
+            using(Image img=read()){
+                if(img==null)throw new InvalidOperationException("剪贴板里没有图片。");
+                EditImage(Images.Copy(img));
+            }
+        }catch(Exception ex){report(ex);}
     }
     internal void EditImage(Bitmap b) {
+        if(!CanEdit){b.Dispose();return;}
         restoreOnCancel=true;busy=true;Hide();OpenEditor(b,Screen.FromPoint(Cursor.Position).Bounds,null);
     }
     void OpenEditor(Bitmap frame,Rectangle desk,List<Rectangle> windows){
@@ -276,7 +339,7 @@ internal sealed class Home : PanelForm {
             bool reading=false,restore=restoreOnCancel;
             ed.ReaderOpened=delegate{reading=true;busy=false;};
             ed.ResumeEditing=delegate{
-                if(busy||exiting||preferences!=null)return false;
+                if(!CanEdit)return false;
                 busy=true;reading=false;Hide();return true;
             };
             ed.FormClosed+=delegate{
@@ -292,7 +355,7 @@ internal sealed class Home : PanelForm {
     }
     void ShowPin(Bitmap bmp,Point location) {
         Pinned p=new Pinned(bmp,location);
-        p.Edit=delegate(Bitmap img){if(!busy)EditImage(img);else img.Dispose();};
+        p.Edit=EditImage;
         p.Show();
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys k) {
@@ -303,11 +366,24 @@ internal sealed class Home : PanelForm {
         return base.ProcessCmdKey(ref msg,k);
     }
     protected override void OnFormClosing(FormClosingEventArgs e){
-        exiting=true;wait.Stop();
-        if(active)Native.UnregisterHotKey(Handle,currentID);
-        if(tray!=null){tray.Visible=false;tray.ContextMenuStrip.Dispose();tray.Dispose();}
         base.OnFormClosing(e);
+        if(e.Cancel)return;
+        exiting=true;wait.Stop();
+        if(active){Native.UnregisterHotKey(Handle,currentID);active=false;}
+        DisposeTray();
     }
-    protected override void Dispose(bool disposing){if(disposing)wait.Dispose();base.Dispose(disposing);}
+    void DisposeTray(){
+        if(tray==null)return;
+        tray.Visible=false;
+        var menu=tray.ContextMenuStrip;
+        tray.ContextMenuStrip=null;
+        tray.Icon=null; // Borrowed from the application icon cache.
+        tray.Dispose();tray=null;
+        if(menu!=null)menu.Dispose();
+    }
+    protected override void Dispose(bool disposing){
+        if(disposing){exiting=true;wait.Dispose();DisposeTray();}
+        base.Dispose(disposing);
+    }
 }
 }

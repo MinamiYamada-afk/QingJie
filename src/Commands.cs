@@ -6,12 +6,13 @@ using System.Windows.Forms;
 
 namespace QingJie {
 internal partial class Editor {
+    ControlFont editorFont;
     void StyleEditor() {
         if(editor==null)return;
         Color ink=Chosen;
         editor.ForeColor=ink;
         editor.BackColor=ink.GetBrightness()>.63f||Mode==2?Color.FromArgb(45,51,55):Color.White;
-        editor.Font=Art.Font(Math.Max(13,(10+widths[widthIndex]*4)*zoom),Mode==1);
+        editorFont.Set(Math.Max(13,(10+widths[widthIndex]*4)*zoom),Mode==1);
         SizeText();
     }
     void SizeText(){
@@ -26,6 +27,7 @@ internal partial class Editor {
     void TextAt(Point at,int index){
         editing=index;textStart=at;
         editor=new TextBox{BorderStyle=BorderStyle.FixedSingle,AcceptsReturn=true,Multiline=true,WordWrap=false,MaxLength=4096};
+        editorFont=new ControlFont(editor);
         if(index>=0){
             Mark m=layers.Items[index];layers.Render(index);current=Tool.Text;marked=-1;
             editor.Text=m.Content;Mode=m.Mode;widthIndex=Math.Max(0,Array.IndexOf(widths,m.Width));
@@ -40,7 +42,7 @@ internal partial class Editor {
     void CommitText(bool cancel=false) {
         if(editor==null)return;
         string s=editor.Text;
-        Controls.Remove(editor);editor.Dispose();editor=null;
+        Controls.Remove(editor);editor.Dispose();editor=null;editorFont=null;
         if(!cancel&&s.Trim().Length>0){
             Mark mark=new Mark{Kind=Tool.Text,A=textStart,B=textStart,Mode=Mode,Content=s,Color=Chosen,Width=widths[widthIndex]};
             layers.Change(mark,editing);marked=editing<0?layers.Items.Count-1:editing;
