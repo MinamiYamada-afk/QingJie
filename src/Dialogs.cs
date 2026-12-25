@@ -36,6 +36,9 @@ internal sealed class Prefs : PanelForm {
     }
 }
 internal sealed class Readout : PanelForm {
+    const string RepositoryUrl="https://github.com/MinamiYamada-afk/QingJie";
+    internal Action<ProcessStartInfo> OpenBrowser=info=>Process.Start(info);
+    internal Action<string> CopyText=Images.ClipText;
     TextBox body=new TextBox();
     ActionButton convert;
     string before;
@@ -45,17 +48,40 @@ internal sealed class Readout : PanelForm {
         body.BorderStyle=BorderStyle.None;body.Bounds=R(24,24,468,322);body.MaxLength=0;
         body.ScrollBars=ScrollBars.Vertical;body.Text=text;body.Font=Art.Font(D(15));Controls.Add(body);
         body.Select(0,0);
-        if(!help) {
+        if(help) {
+            AddRepositoryLink();
+        }else{
             convert=Add(Tool.Translate,"离线翻译",R(15,368,95,42),ConvertText,"中英互译，可先选中文字");
             Add(Tool.Translate,"网页翻译",R(114,368,93,42),delegate{Web("https://www.bing.com/translator","必应翻译");});
             Add(Tool.Save,"另存文本",R(211,368,91,42),delegate{
                 using(SaveFileDialog d=new SaveFileDialog{Filter="文本|*.txt",FileName=Images.Stamp,DefaultExt="txt"})
                     if(d.ShowDialog(this)==DialogResult.OK)File.WriteAllText(d.FileName,body.Text,System.Text.Encoding.UTF8);
             });
-            Add(Tool.Ok,"复制文字",R(399,368,101,42),delegate{Images.ClipText(Chosen());DialogResult=DialogResult.OK;Close();}).Primary=true;
+            Add(Tool.Ok,"复制文字",R(399,368,101,42),delegate{CopyText(Chosen());DialogResult=DialogResult.OK;Close();}).Primary=true;
         }
-        ActionButton quit=Add(Tool.Close,"关闭",R(help?390:313,368,help?108:80,42),Close);
+        ActionButton quit=Add(Tool.Close,"关闭",R(help?430:313,368,help?71:80,42),Close);
         CancelButton=quit;
+    }
+    void AddRepositoryLink(){
+        Controls.Add(new Label{Text="GitHub 仓库",Bounds=R(16,365,318,20),ForeColor=Art.Muted,Font=Art.Font(D(13))});
+        LinkLabel link=new LinkLabel{
+            Text=RepositoryUrl,Bounds=R(16,386,318,25),Font=Art.Font(D(13)),
+            LinkColor=Color.FromArgb(5,119,64),ActiveLinkColor=Art.Ink,TabStop=true,
+            AccessibleName="在默认浏览器中打开轻截的 GitHub 仓库",AccessibleDescription=RepositoryUrl
+        };
+        int needed=link.GetPreferredSize(Size.Empty).Width;
+        if(needed>link.Width)link.Font=Art.Font((float)Math.Floor(link.Font.Size*link.Width/needed));
+        Tip.SetToolTip(link,"在默认浏览器中打开 "+RepositoryUrl);
+        link.LinkClicked+=delegate{
+            try{OpenBrowser(new ProcessStartInfo(RepositoryUrl){UseShellExecute=true});}
+            catch(Exception){MessageBox.Show(this,"无法打开默认浏览器。请点「复制链接」，将仓库地址粘贴到浏览器中。","轻截",MessageBoxButtons.OK,MessageBoxIcon.Information);}
+        };
+        Controls.Add(link);
+        ActionButton copy=null;
+        copy=Add(Tool.CopyText,"复制链接",R(340,368,82,42),delegate{
+            CopyText(RepositoryUrl);copy.Text="已复制";
+        });
+        copy.Leave+=delegate{copy.Text="复制链接";};
     }
     string Chosen(){return body.SelectionLength==0?body.Text:body.SelectedText;}
     async void ConvertText(){
@@ -74,7 +100,7 @@ internal sealed class Readout : PanelForm {
     }
     void Web(string url,string service){
         if(MessageBox.Show(this,"将复制文字并在浏览器中打开"+service+"。需要你自行粘贴文字，轻截不会自动提交。","轻截",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
-        Images.ClipText(Chosen());Process.Start(new ProcessStartInfo(url){UseShellExecute=true});DialogResult=DialogResult.OK;Close();
+        CopyText(Chosen());OpenBrowser(new ProcessStartInfo(url){UseShellExecute=true});DialogResult=DialogResult.OK;Close();
     }
     protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);Art.Quality(e.Graphics);Art.Fill(e.Graphics,R(15,14,486,342),D(8),Art.Surface);}
 }

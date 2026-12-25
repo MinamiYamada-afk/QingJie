@@ -93,6 +93,54 @@ internal partial class Tests {
         }
         return page;
     }
+    static Bitmap ListFrame(Bitmap page,int y){
+        Bitmap b=Images.Copy(page,new Rectangle(0,y,page.Width,558));
+        using(Graphics g=Graphics.FromImage(b)){
+            g.FillRectangle(Brushes.DarkSlateGray,0,0,b.Width,54);
+            g.FillRectangle(Brushes.WhiteSmoke,0,54,143,504);
+            for(int n=64;n<558;n+=43)g.FillRectangle(Brushes.SlateBlue,15,n,96,22);
+        }
+        return b;
+    }
+    static void CheckRapidScroll(){
+        using(Bitmap page=new Bitmap(762,5700,PixelFormat.Format32bppRgb)){
+            using(Graphics g=Graphics.FromImage(page)){
+                g.Clear(Color.White);
+                for(int i=0;i<109;i++){
+                    int y=i*52;
+                    g.FillRectangle(i%2==0?Brushes.White:Brushes.WhiteSmoke,0,y,page.Width,52);
+                    Art.Label(g,"第 "+(i+1).ToString("D3")+" 行     窗口滚动与拼接测试",new Rectangle(166,y,480,52),19,Art.Ink,false,StringAlignment.Near);
+                    g.FillRectangle(Brushes.Teal,540,y+16,12+i*47%193,16);
+                }
+            }
+            using(Bitmap first=ListFrame(page,416))
+            using(Stitcher s=new Stitcher(first)){
+                foreach(int y in new[]{468,572,884,1292,1656,2100,416,104,0,1656,2100,2490}){
+                    using(Bitmap next=ListFrame(page,y)){
+                        int before=s.Position,delta=s.Add(next);
+                        Verify(delta==y-416-before&&s.Position==y-416,"Fast list scroll, fixed header and sidebar at "+y);
+                    }
+                }
+                using(Bitmap gap=ListFrame(page,4638)){
+                    Verify(s.Add(gap)==int.MinValue&&s.Position==2490-416,"Reject skipped content in a similar list");
+                }
+                using(Bitmap next=ListFrame(page,2617)){
+                    Verify(s.Add(next)==127&&s.Size.Height==3175,"Continue from the last verified position after a gap");
+                }
+                Bitmap full=s.Image;
+                int errors=0;
+                for(int y=54;y<full.Height;y+=2)for(int x=145;x<full.Width;x+=9)
+                    if(full.GetPixel(x,y)!=page.GetPixel(x,y))errors++;
+                Verify(errors==0,"Both directions preserve rows across tile edges and a fixed header");
+                using(Bitmap final=s.TakeImage())Verify(final.Size==s.Size,"Editing receives the exact document extent");
+            }
+        }
+        using(Bitmap page=Page())using(Bitmap first=Viewport(page,0,false))using(Stitcher s=new Stitcher(first)){
+            foreach(int y in new[]{466,915,1345})using(Bitmap next=Viewport(page,y,false))
+                Verify(s.Add(next)!=int.MinValue&&s.Position==y,"Recognize a short but distinctive overlap at "+y);
+            using(Bitmap far=Viewport(page,0,false))Verify(s.Add(far)==-1345&&s.Size.Height==1855,"Jump back to a known page without extra rows");
+        }
+    }
     static void CheckLongCapture(){
         Rectangle screen=new Rectangle(0,0,1240,770),box=new Rectangle(112,173,760,430);
         using(Bitmap guide=Guide()){

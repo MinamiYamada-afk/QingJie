@@ -103,7 +103,7 @@ internal sealed class Home : PanelForm {
         delay=Add(Tool.Clock,"",R(10,113,91,34),DelayMenu,"设置截图延时");delay.Bare=true;
         Add(Tool.Folder,"",R(119,113,40,34),OpenImage,"打开图片  Ctrl + O").Bare=true;
         Add(Tool.Paste,"",R(172,113,40,34),Paste,"从剪贴板粘贴图片  Ctrl + V").Bare=true;
-        Add(Tool.Info,"",R(225,113,40,34),Help,"使用帮助").Bare=true;
+        Add(Tool.Info,"",R(225,113,40,34),Help,"关于轻截与使用帮助  F1").Bare=true;
         Add(Tool.Settings,"",R(278,113,40,34),Settings,"快捷键与设置").Bare=true;
         RefreshControls();
         wait.Tick+=delegate {wait.Stop();Take();};
@@ -217,7 +217,11 @@ internal sealed class Home : PanelForm {
         }
     }
     void Help(){
-        string text="轻截    1.4.4    ·    Windows 独立版\r\n\r\n"+
+        using(Readout form=CreateHelp())form.ShowDialog(this);
+    }
+    internal static Readout CreateHelp(){
+        string version=typeof(Home).Assembly.GetName().Version.ToString(3);
+        string text="轻截    "+version+"    ·    Windows 独立版\r\n\r\n"+
             "在「设置」点快捷键框，直接按下组合键或 F8 等功能键。按退格键可清空，点「保存」生效。\r\n\r\n"+
             "拖动框选，或单击选中窗口。Ctrl + A 选中当前屏幕。框选前按 Ctrl + C 复制颜色值。\r\n\r\n"+
             "长截图  框选滚动内容，按 L 或点上下箭头。在选区内滚动，侧边预览会跟随拼接。按 E 继续编辑，Ctrl + S 保存，回车复制，Esc 取消。画面未对齐时往回滚动一点。\r\n\r\n"+
@@ -230,7 +234,7 @@ internal sealed class Home : PanelForm {
             "二维码识别使用 ZXing.Net 0.16.11，Michael Jahn 与 ZXing 作者，Apache 2.0。\r\n\r\n";
         foreach(string file in new[]{"Notices.txt","Apache.txt","MPL-2.0.txt","WebView2-LICENSE.txt","WebView2-NOTICE.txt"})
             using(StreamReader reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(file)))text+="\r\n\r\n"+reader.ReadToEnd().Replace("\r\n","\n").Replace("\n","\r\n");
-        using(Readout form=new Readout("使用帮助",text,true))form.ShowDialog(this);
+        return new Readout("关于轻截与使用帮助",text,true);
     }
     void Snap(int seconds,bool translate=false){
         if(busy||exiting||!Enabled||preferences!=null)return;

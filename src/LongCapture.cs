@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace QingJie {
@@ -90,11 +91,14 @@ internal sealed class ScrollLayout {
 }
 
 internal partial class Editor {
-    readonly Timer scrollTimer=new Timer{Interval=85};
+    readonly Timer scrollTimer=new Timer{Interval=32};
+    Bitmap scrollFrame,previewImage;
+    Task<int> pendingScroll;
+    Size capturedSize;
     Stitcher stitch;
     bool scrolling {get{return stitch!=null;}}
     internal Bitmap LongImage;
-    Rectangle preview,previewSource;
+    Rectangle preview;
     ScrollLayout scrollLayout;
     string scrollError;
     bool atLimit;
@@ -123,13 +127,23 @@ internal partial class Editor {
             buttons.Add(new ButtonZone{Tool=order[i],Title=tips[i],Rect=r});
         }
         UpdatePreview(true);
-        scrollTimer.Tick+=delegate{SampleScroll();};
+        scrollTimer.Tick+=delegate{QueueScroll();};
         if(Visible)scrollTimer.Start();
         Invalidate();
     }
     void UpdatePreview(bool first){
-        Rectangle old=preview;
-        preview=scrollLayout.Preview(stitch.Image.Size,stitch.ViewTop,box.Height,out previewSource);
+        Rectangle old=preview,source;
+        capturedSize=stitch.Size;
+        preview=scrollLayout.Preview(capturedSize,stitch.ViewTop,box.Height,out source);
+        // Paint only a small, completed preview while the next frame is processed.
+        if(!preview.IsEmpty){
+            if(previewImage==null)previewImage=new Bitmap(scrollLayout.Track.Width,scrollLayout.Track.Height);
+            using(Graphics g=Graphics.FromImage(previewImage)){
+                g.InterpolationMode=InterpolationMode.Bilinear;
+                g.CompositingMode=CompositingMode.SourceCopy;
+                stitch.Draw(g,new Rectangle(Point.Empty,preview.Size),source);
+            }
+        }
         if(first||scrollLayout.Overlap&&preview!=old){
             // The opening is a real hole in the window. The application beneath it paints
             // and receives mouse input directly. Neither the shade nor the controls are stitched.
@@ -145,17 +159,50 @@ internal partial class Editor {
         }
         if(!preview.IsEmpty)Invalidate(Rectangle.Inflate(Rectangle.Union(old.IsEmpty?preview:old,preview),D(7),D(8)));
     }
-    void SampleScroll(){
-        if(!scrolling||atLimit||!Visible||WindowState==FormWindowState.Minimized)return;
-        Rectangle area=box;area.Offset(desk.Location);
+    bool CanSample(){return scrolling&&!atLimit&&Visible&&WindowState!=FormWindowState.Minimized;}
+    Rectangle CaptureArea(){Rectangle area=box;area.Offset(desk.Location);return area;}
+    int CaptureAndStitch(Rectangle area){
+        if(scrollFrame==null)scrollFrame=new Bitmap(area.Width,area.Height,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        using(Graphics g=Graphics.FromImage(scrollFrame))g.CopyFromScreen(area.Location,Point.Empty,area.Size,CopyPixelOperation.SourceCopy);
+        return stitch.Add(scrollFrame);
+    }
+    // One worker at a time. Never queue stale snapshots behind a slow frame.
+    async void QueueScroll(){
+        if(pendingScroll!=null||!CanSample())return;
+        Rectangle area=CaptureArea();
+        Task<int> job=pendingScroll=Task.Run(()=>CaptureAndStitch(area));
         try{
-            using(Bitmap next=Native.Grab(area))AppendFrame(next);
-        }catch(Exception ex){
-            scrollTimer.Stop();atLimit=true;scrollError=ex.Message;Invalidate(scrollLayout.Hint);
-        }
+            int shift=await job;
+            if(pendingScroll==job)ShowShift(shift);
+        }catch(Exception ex){if(pendingScroll==job)StopSampling(ex);}
+        finally{if(pendingScroll==job)pendingScroll=null;}
+    }
+    // Save, copy, edit and close must not race an outstanding capture. The
+    // worker never waits for the UI, and its continuation checks ownership.
+    void DrainScroll(bool display){
+        Task<int> job=pendingScroll;
+        if(job==null)return;
+        pendingScroll=null;
+        try{
+            int shift=job.GetAwaiter().GetResult();
+            if(display)ShowShift(shift);
+        }catch(Exception ex){if(display)StopSampling(ex);}
+    }
+    void StopSampling(Exception ex){
+        scrollTimer.Stop();atLimit=true;scrollError=ex.Message;Invalidate(scrollLayout.Hint);
+    }
+    void SampleScroll(){
+        DrainScroll(true);
+        if(!CanSample())return;
+        try{ShowShift(CaptureAndStitch(CaptureArea()));}
+        catch(Exception ex){StopSampling(ex);}
     }
     void AppendFrame(Bitmap frame){
-        int shift=stitch.Add(frame);
+        ShowShift(stitch.Add(frame));
+    }
+    void ShowShift(int shift){
+        int interval=shift==0?60:32;
+        if(scrollTimer.Interval!=interval)scrollTimer.Interval=interval;
         string previous=scrollError;
         scrollError=shift==int.MinValue?"未对齐，请往回滚动一点":null;
         if(previous!=scrollError)Invalidate(scrollLayout.Hint);
@@ -169,7 +216,7 @@ internal partial class Editor {
             SampleScroll();
             if(scrollError!=null&&MessageBox.Show(this,"最后一段没有拼入，保留预览中已拼好的部分吗？",
                 "滚动截图",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
-            if(action==Tool.Edit){LongImage=stitch.Image;stitch.Image=null;}
+            if(action==Tool.Edit){LongImage=stitch.TakeImage();}
             else if(action==Tool.Save){if(!Images.Save(this,stitch.Image))return;}
             else Images.Clip(stitch.Image);
             Finished=true;Close();
@@ -189,17 +236,16 @@ internal partial class Editor {
         Art.Quality(g);
         using(Pen edge=new Pen(Color.FromArgb(150,255,255,255),units))
             g.DrawRectangle(edge,box.X-1,box.Y-1,box.Width+1,box.Height+1);
-        if(!preview.IsEmpty&&stitch.Image!=null&&g.IsVisible(preview)){
+        if(!preview.IsEmpty&&g.IsVisible(preview)){
             GraphicsState state=g.Save();
             for(int i=4;i>0;i--){
                 Rectangle shadow=Rectangle.Inflate(preview,D(i),D(i));shadow.Offset(0,D(2));
                 Art.Fill(g,shadow,D(3+i),Color.FromArgb(18-i*3,10,16,22));
             }
             using(GraphicsPath frame=Art.Rounded(preview,D(3)))g.SetClip(frame,CombineMode.Intersect);
-            g.InterpolationMode=InterpolationMode.HighQualityBilinear;
-            g.DrawImage(stitch.Image,preview,previewSource,GraphicsUnit.Pixel);
+            g.DrawImage(previewImage,preview,new Rectangle(Point.Empty,preview.Size),GraphicsUnit.Pixel);
             if(preview.Contains(mouse)){
-                string size=stitch.Image.Width+" × "+stitch.Image.Height;
+                string size=capturedSize.Width+" × "+capturedSize.Height;
                 int w=Math.Min(preview.Width-D(8),D(132));
                 Badge(g,size,new Rectangle(preview.Right-w-D(4),preview.Bottom-D(28),w,D(24)));
             }

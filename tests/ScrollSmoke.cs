@@ -22,7 +22,16 @@ internal partial class Editor {
         }
         if(Native.WindowFromPoint(PointToScreen(new Point(box.Left+box.Width/2,box.Top+box.Height/2)))!=page.Handle)
             throw new Exception("The document cannot receive mouse input");
-        SampleScroll();
+        QueueScroll();
+        var job=pendingScroll;
+        QueueScroll();
+        if(job==null||job!=pendingScroll)throw new Exception("Unexpected overlapping workers");
+        if(offset==266)DrainScroll(true);
+        else{
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            while(pendingScroll!=null&&watch.ElapsedMilliseconds<3000){Application.DoEvents();Thread.Sleep(2);}
+        }
+        if(pendingScroll!=null||capturedSize!=stitch.Size)throw new Exception("Preview did not catch up");
         if(scrollError!=null||stitch.Position!=offset)
             throw new Exception("Failed to align at "+offset+" ("+scrollError+", got "+stitch.Position+")");
         if(stitch.Image.Height!=box.Height+offset)throw new Exception("Unexpected output length");

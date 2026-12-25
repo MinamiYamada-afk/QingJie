@@ -344,7 +344,9 @@ internal partial class Editor : Form {
         ConstrainOrigin();LayoutBar();Invalidate();
     }
     protected override void Dispose(bool disposing){
-        if(disposing){progress.Dispose();scrollTimer.Dispose();if(stitch!=null)stitch.Dispose();
+        if(disposing){progress.Dispose();scrollTimer.Dispose();DrainScroll(false);if(stitch!=null)stitch.Dispose();
+            if(scrollFrame!=null)scrollFrame.Dispose();
+            if(previewImage!=null)previewImage.Dispose();
             if(translated!=null)translated.Dispose();layers.Dispose();noticeTimer.Dispose();hoverTimer.Dispose();}
         base.Dispose(disposing);
     }

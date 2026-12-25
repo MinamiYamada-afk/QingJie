@@ -65,6 +65,38 @@ internal partial class Tests {
         }
         return b;
     }
+    static void CheckAbout(){
+        const string url="https://github.com/MinamiYamada-afk/QingJie";
+        using(Readout about=Home.CreateHelp()){
+            System.Diagnostics.ProcessStartInfo request=null;
+            string copied=null;
+            about.OpenBrowser=info=>request=info;
+            about.CopyText=value=>copied=value;
+            LinkLabel link=null;ActionButton copy=null;TextBox text=null;
+            foreach(Control c in about.Controls){
+                if(c is LinkLabel)link=(LinkLabel)c;
+                if(c is ActionButton && c.Text=="复制链接")copy=(ActionButton)c;
+                if(c is TextBox)text=(TextBox)c;
+            }
+            Snapshot(about,"about");
+            Verify(about.Text.Contains("关于轻截")&&text.ReadOnly&&text.Text.Contains(typeof(Home).Assembly.GetName().Version.ToString(3)),"About shows current version and read-only help");
+            Verify(link!=null&&link.Text==url&&link.TabStop&&copy!=null,"Repository URL and copy button");
+            Verify(link.GetPreferredSize(Size.Empty).Width<=link.Width&&link.Bottom<=about.ClientSize.Height&&link.Right<=copy.Left&&copy.Right<=((Control)about.CancelButton).Left,"Repository link fits without overlapping actions");
+            about.Opacity=0;about.Show();
+            Verify(request==null&&copied==null,"Showing help never launches a browser or modifies the clipboard");
+            ((IButtonControl)link).PerformClick();
+            Verify(request!=null&&request.UseShellExecute&&request.FileName==url&&request.Arguments==""&&copied==null&&about.Visible,"Link opens only the fixed HTTPS address without copying");
+            request=null;
+            copy.PerformClick();
+            Verify(copied==url&&request==null&&about.Visible,"Copy sends just the repository URL without opening a browser");
+            about.CancelButton.PerformClick();
+            Verify(!about.Visible,"About closes normally");
+        }
+        using(Readout qr=new Readout("二维码内容",url)){
+            bool hasLink=false;foreach(Control c in qr.Controls)if(c is LinkLabel)hasLink=true;
+            Verify(!hasLink&&!((TextBox)qr.Controls[0]).ReadOnly,"QR content stays editable and has no automatic link");
+        }
+    }
     static void CheckUi(){
         using(Home home=new Home(Path.GetFullPath("build\\ui-sample.ini"))){
             home.SetShortcut(home.Shortcut);
@@ -324,10 +356,12 @@ internal partial class Tests {
         if(args.Length==1&&args[0]=="--ocr-benchmark")return MeasureOcr();
         Suite("Shortcut dialog",CheckKeyDialog);
         Suite("Long capture",CheckLongCapture);
+        Suite("Fast scroll and recovery",CheckRapidScroll);
         Suite("New features",CheckFeatures);
         Suite("OCR and translation planning",CheckOcrAndDirections);
         Suite("OCR seams",CheckOcrSeams);
         Suite("Protected values and edits",CheckProtectedText);
+        Suite("About",CheckAbout);
         Suite("Forms",CheckUi);Suite("Editor",CheckEditor);Suite("Scroll",CheckScroll);Suite("Recognition",CheckRead);Suite("Keys",CheckKeys);Suite("Output",CheckOutput);
         Console.WriteLine("PASS "+passed+" FAIL "+failed);return failed;
     }
