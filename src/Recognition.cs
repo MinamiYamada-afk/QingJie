@@ -21,10 +21,13 @@ internal class Reading {
     internal readonly List<List<WordBox>> Words=new List<List<WordBox>>();
     internal readonly List<Rectangle> Boxes=new List<Rectangle>();
     internal readonly List<string> Strings=new List<string>();
+    // A correction changes translation input, not the pixels underneath it.
+    string[] imageText;
+    internal string TextOnImage(int row){return imageText==null?Strings[row]:imageText[row];}
     internal string Plain {get{return string.Join(Environment.NewLine,Strings.ToArray());}}
     internal Reading WithText(string[] rows){
         if(rows.Length!=Boxes.Count)throw new ArgumentException("文字行数与图片不一致。");
-        var corrected=new Reading();
+        var corrected=new Reading{imageText=this.imageText??Strings.ToArray()};
         for(int i=0;i<rows.Length;i++){
             corrected.Strings.Add(rows[i]);corrected.Boxes.Add(Boxes[i]);
             corrected.Words.Add(i<Words.Count&&rows[i]==Strings[i]?Words[i]:new List<WordBox>());
@@ -53,9 +56,10 @@ internal static class Recognition {
             Reading result=Read(input);
             int small=0;
             foreach(Rectangle line in result.Boxes)if(line.Height<16)small++;
-            if(small*2>=result.Boxes.Count&&input.Width<=2450&&input.Height<=2450){
-                double factor=Math.Min(3700.0/Math.Max(input.Width,input.Height),
-                    Math.Min(input.Width,input.Height)<20?3.0:2.0);
+            int longest=Math.Max(input.Width,input.Height);
+            bool narrow=Math.Min(input.Width,input.Height)<20;
+            if(small*2>=result.Boxes.Count&&(longest<=2450||narrow&&longest<=32000/3)){
+                double factor=narrow?3.0:Math.Min(3700.0/longest,2.0);
                 int w=(int)(input.Width*factor),h=(int)(input.Height*factor);
                 using(Bitmap enlarged=Images.Resize(input,w,h)){
                     Reading data=Read(enlarged);
@@ -90,52 +94,137 @@ internal static class Recognition {
         }
         return enhanced;
     }
+    sealed class ScanRow {
+        internal Rectangle Box;
+        internal List<WordBox> Words;
+        internal string Text;
+        internal int Margin;
+        internal int Middle {get{return Box.Top+Box.Height/2;}}
+    }
+    static string Compact(string text){
+        return Regex.Replace(text,@"(?<=[\u3400-\u9fff，。、！？：]) +(?=[\u3400-\u9fff，。、！？：])","");
+    }
     internal static Reading Read(Bitmap frame){
         OcrEngine engine=OcrEngine.TryCreateFromUserProfileLanguages();
         if(engine==null && OcrEngine.AvailableRecognizerLanguages.Count>0)engine=OcrEngine.TryCreateFromLanguage(OcrEngine.AvailableRecognizerLanguages[0]);
         if(engine==null)throw new InvalidOperationException("Windows 尚未安装文字识别语言包，请在系统的语言选项中安装。");
         int max=Math.Min(3800,(int)OcrEngine.MaxImageDimension);
-        Reading reading=new Reading();
-        for(int y=0;y<frame.Height;y+=max-60) {
-            for(int x=0;x<frame.Width;x+=max-60) {
-                Rectangle area=new Rectangle(x,y,Math.Min(max,frame.Width-x),Math.Min(max,frame.Height-y));
-                if(area.Width<20||area.Height<20)continue;
-                using(Bitmap part=Images.Copy(frame,area))
-                using(DataWriter writer=new DataWriter()){
-                    writer.WriteBytes(Pixels(part));
-                    using(SoftwareBitmap src=SoftwareBitmap.CreateCopyFromBuffer(writer.DetachBuffer(),BitmapPixelFormat.Bgra8,part.Width,part.Height,BitmapAlphaMode.Ignore)){
-                        var job=engine.RecognizeAsync(src);
-                        try {
-                            var timer=System.Diagnostics.Stopwatch.StartNew();
-                            while(job.Status==AsyncStatus.Started){
-                                if(timer.ElapsedMilliseconds>20000){job.Cancel();throw new TimeoutException("文字识别超时，请缩小选区。");}
-                                System.Threading.Thread.Sleep(10);
-                            }
-                            OcrResult result=job.GetResults();
-                            foreach(OcrLine line in result.Lines){
-                                Rectangle bounds=Rectangle.Empty;
-                                var words=new List<WordBox>();
-                                foreach(OcrWord word in line.Words){
-                                    Rect pos=word.BoundingRect;
-                                    Rectangle rect=new Rectangle(x+(int)pos.X,y+(int)pos.Y,(int)Math.Ceiling(pos.Width),(int)Math.Ceiling(pos.Height));
-                                    bounds=bounds.IsEmpty?rect:Rectangle.Union(bounds,rect);
-                                    words.Add(new WordBox{Text=word.Text,Box=rect});
-                                }
-                                if(bounds.IsEmpty)continue;
-                                int centerY=bounds.Top+bounds.Height/2,centerX=bounds.Left+bounds.Width/2;
-                                if(y>0&&centerY<y+30||area.Bottom<frame.Height&&centerY>=area.Bottom-30||
-                                    x>0&&centerX<x+30||area.Right<frame.Width&&centerX>=area.Right-30)continue;
-                                string text=Regex.Replace(line.Text,@"(?<=[\u3400-\u9fff，。、！？：]) +(?=[\u3400-\u9fff，。、！？：])","");
-                                reading.Strings.Add(text);reading.Boxes.Add(bounds);reading.Words.Add(words);
-                            }
-                        } finally {job.Close();}
-                    }
+        if(max<20)throw new InvalidOperationException("系统文字识别组件不可用。");
+        int overlap=Math.Min(160,max/3);
+        // Very wide single-line strips can lose their first letters when the
+        // recognizer downsamples the entire strip to fit its internal window.
+        int tileWidth=Math.Min(max,Math.Max(800,frame.Height*16));
+        var rows=new List<ScanRow>();
+        for(int x=0;x<frame.Width;x+=tileWidth-overlap){
+            var column=new List<ScanRow>();
+            for(int y=0;y<frame.Height;y+=max-overlap){
+                Rectangle area=new Rectangle(x,y,Math.Min(tileWidth,frame.Width-x),Math.Min(max,frame.Height-y));
+                int prior=column.Count;
+                if(area.Width>=20&&area.Height>=20)foreach(ScanRow row in Scan(frame,engine,area)){
+                    // A row can move a few pixels between recognitions. Compare its
+                    // actual position, not which side of a fixed cut its centre falls on.
+                    int match=y>0&&row.Box.Top<y+overlap?FindOverlap(column,prior,row,false):-1;
+                    if(match<0)column.Add(row);
+                    else if(row.Margin>column[match].Margin)column[match]=row;
                 }
-                if(area.Right==frame.Width)break;
+                if(area.Bottom==frame.Height)break;
             }
-            if(y+max>=frame.Height)break;
+            int previous=rows.Count;
+            foreach(ScanRow row in column){
+                int match=x>0&&row.Box.Left<x+overlap?FindOverlap(rows,previous,row,true):-1;
+                if(match<0)rows.Add(row);
+                else rows[match]=Join(frame,engine,rows[match],row,max);
+            }
+            if(x+tileWidth>=frame.Width)break;
+        }
+        if(frame.Width>tileWidth||frame.Height>max){
+            rows.Sort((a,b)=>a.Middle.CompareTo(b.Middle));
+            for(int i=0;i<rows.Count;){
+                int end=i+1;
+                while(end<rows.Count&&rows[end].Middle-rows[i].Middle<Math.Min(rows[i].Box.Height,rows[end].Box.Height)*.45)end++;
+                rows.Sort(i,end-i,Comparer<ScanRow>.Create((a,b)=>a.Box.Left.CompareTo(b.Box.Left)));
+                i=end;
+            }
+        }
+        var reading=new Reading();
+        foreach(ScanRow row in rows){
+            reading.Strings.Add(row.Text);reading.Boxes.Add(row.Box);reading.Words.Add(row.Words);
         }
         return reading;
+    }
+    static int FindOverlap(List<ScanRow> existing,int count,ScanRow row,bool across){
+        int match=-1,most=0;
+        for(int i=count-1;i>=0;i--){
+            Rectangle a=existing[i].Box,b=row.Box;
+            Rectangle shared=Rectangle.Intersect(a,b);
+            int h=Math.Min(a.Height,b.Height);
+            if(shared.Height<h*.65||shared.Width<1)continue;
+            if(shared.Width<Math.Min(a.Width,b.Width)*.7&&(!across||shared.Width<h))continue;
+            int score=shared.Width*shared.Height;
+            if(score>most){most=score;match=i;}
+        }
+        return match;
+    }
+    static ScanRow Join(Bitmap frame,OcrEngine engine,ScanRow a,ScanRow b,int max){
+        Rectangle box=Rectangle.Union(a.Box,b.Box);
+        int slack=Math.Max(2,box.Height/5);
+        if(a.Box.Right>=box.Right-slack&&a.Box.Left<=box.Left+slack)return a;
+        if(b.Box.Left<=box.Left+slack&&b.Box.Right>=box.Right-slack)return b;
+        // Both tiles cut through the same line. Re-read the full strip so a
+        // split word or a repeated character at the boundary survives intact.
+        Rectangle strip=box;strip.Inflate(slack,Math.Max(8,slack));
+        strip.Intersect(new Rectangle(Point.Empty,frame.Size));
+        if(strip.Width<=max&&strip.Height<=max&&strip.Height>=20&&strip.Width>=20){
+            foreach(ScanRow full in Scan(frame,engine,strip))
+                if(full.Box.Width>=box.Width-slack*2&&Math.Abs(full.Middle-a.Middle)<box.Height*.5)return full;
+        }
+        // Longer than the engine limit: join at a common word in the overlap.
+        int cut=(a.Box.Right+b.Box.Left)/2;
+        int distance=int.MaxValue;
+        foreach(var l in a.Words)if(l.Box.Right>=b.Box.Left)
+            foreach(var r in b.Words){
+                if(r.Box.Left>=a.Box.Right)break;
+                int delta=Math.Abs(l.Box.Right-(a.Box.Right+b.Box.Left)/2);
+                if(delta>=distance||l.Text!=r.Text||Math.Abs(l.Box.Right-r.Box.Right)>slack)continue;
+                cut=(l.Box.Right+r.Box.Right)/2;distance=delta;
+            }
+        var words=a.Words.FindAll(w=>w.Box.Left+w.Box.Width/2<cut);
+        words.AddRange(b.Words.FindAll(w=>w.Box.Left+w.Box.Width/2>=cut));
+        if(words.Count==0)return a;
+        return new ScanRow{Box=box,Words=words,Text=Compact(string.Join(" ",words.ConvertAll(w=>w.Text)))};
+    }
+    static List<ScanRow> Scan(Bitmap frame,OcrEngine engine,Rectangle area){
+        int x=area.X,y=area.Y;
+        var rows=new List<ScanRow>();
+        using(Bitmap part=Images.Copy(frame,area))
+        using(DataWriter writer=new DataWriter()){
+            writer.WriteBytes(Pixels(part));
+            using(SoftwareBitmap src=SoftwareBitmap.CreateCopyFromBuffer(writer.DetachBuffer(),BitmapPixelFormat.Bgra8,part.Width,part.Height,BitmapAlphaMode.Ignore)){
+                var job=engine.RecognizeAsync(src);
+                try {
+                    var timer=System.Diagnostics.Stopwatch.StartNew();
+                    while(job.Status==AsyncStatus.Started){
+                        if(timer.ElapsedMilliseconds>20000){job.Cancel();throw new TimeoutException("文字识别超时，请缩小选区。");}
+                        System.Threading.Thread.Sleep(10);
+                    }
+                    OcrResult result=job.GetResults();
+                    foreach(OcrLine line in result.Lines){
+                        Rectangle bounds=Rectangle.Empty;
+                        var words=new List<WordBox>();
+                        foreach(OcrWord word in line.Words){
+                            Rect pos=word.BoundingRect;
+                            Rectangle rect=new Rectangle(x+(int)pos.X,y+(int)pos.Y,(int)Math.Ceiling(pos.Width),(int)Math.Ceiling(pos.Height));
+                            bounds=bounds.IsEmpty?rect:Rectangle.Union(bounds,rect);
+                            words.Add(new WordBox{Text=word.Text,Box=rect});
+                        }
+                        if(bounds.IsEmpty)continue;
+                        rows.Add(new ScanRow{Box=bounds,Words=words,Text=Compact(line.Text),
+                            Margin=Math.Min(bounds.Top-area.Top,area.Bottom-bounds.Bottom)});
+                    }
+                } finally {job.Close();}
+            }
+        }
+        return rows;
     }
     internal static string Codes(Bitmap frame){
         var reader=new ZXing.BarcodeReader();

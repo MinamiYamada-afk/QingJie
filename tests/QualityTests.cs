@@ -9,6 +9,63 @@ using System.Windows.Forms;
 
 namespace QingJie {
 internal partial class Tests {
+    static void TileLabel(Graphics g,string text,int x,int y){
+        Art.Label(g,text,new Rectangle(x,y,1250,50),24,Art.Ink,false,StringAlignment.Near);
+    }
+    static void CheckOcrSeams(){
+        const string wide="Please check your details before saving this document.";
+        const string chinese="请检查账户信息，确认无误后再提交该申请。";
+        using(var b=new Bitmap(4450,275,PixelFormat.Format32bppRgb)){
+            using(Graphics g=Graphics.FromImage(b)){
+                g.Clear(Color.White);Art.Quality(g);
+                TileLabel(g,"Left column header",90,18);TileLabel(g,"Right column header",3930,18);
+                TileLabel(g,"Left column footer",90,160);TileLabel(g,"Right column footer",3930,160);
+                TileLabel(g,wide,3500,90);TileLabel(g,chinese,3560,212);
+            }
+            Reading data=Recognition.ReadForTranslation(b);
+            Verify(data.Strings.Count==6&&data.Strings[2]==wide&&data.Strings[5]==chinese,"Reassemble English and Chinese split across horizontal OCR tiles");
+            Verify(data.Boxes.Count==6&&data.Boxes[0].Left<data.Boxes[1].Left&&data.Boxes[1].Top<data.Boxes[2].Top,"Read wide captures top to bottom across columns");
+            Verify(data.Words.Count==data.Boxes.Count&&data.Words.All(row=>row.Count>0),"Keep selection coordinates for joined rows");
+        }
+        using(var b=new Bitmap(438,4210,PixelFormat.Format32bppRgb)){
+            using(Graphics g=Graphics.FromImage(b)){
+                g.Clear(Color.White);Art.Quality(g);
+                TileLabel(g,"The first line",10,15);TileLabel(g,"The middle line",10,3746);
+                TileLabel(g,"The middle line",10,3900);TileLabel(g,"The last line",10,4072);
+            }
+            Reading data=Recognition.ReadForTranslation(b);
+            Verify(data.Strings.SequenceEqual(new[]{"The first line","The middle line","The middle line","The last line"}),"Deduplicate seam detections, preserve identical text in two real rows");
+        }
+        using(var b=new Bitmap(2950,19,PixelFormat.Format32bppRgb)){
+            using(Graphics g=Graphics.FromImage(b)){
+                g.Clear(Color.White);Art.Quality(g);
+                Art.Label(g,"Save changes",new Rectangle(2400,0,300,19),13,Art.Ink,false,StringAlignment.Near);
+            }
+            var r=Recognition.ReadForTranslation(b);
+            Verify(r.Plain=="Save changes"&&r.Boxes[0].Left>=2400&&r.Boxes[0].Bottom<=b.Height,"Long single-line crop with remapped coordinates");
+        }
+    }
+    static void CheckProtectedText(){
+        string[] source={"Go to https://example.com/docs","Contact test@example.com","Order ID AB-001","Check 12345",
+            "Payment $19.50","金额 88 元","Use version v1.4.2","Meet at 09:30",@"Read D:\Docs\paper.txt"};
+        string[] altered={"浏览 https://example.com/docs-new","联系 test@example.com.cn","订单号 AB-001-A","确认 12345.50",
+            "付款 $19.500","Amount $ 88 yuan","版本 v1.4.2.2","时间 09:30:59",@"阅读 D:\Docs\paper.txt.bak"};
+        string[] expected={"https://example.com/docs","test@example.com","AB-001","12345","$19.50","88 yuan","v1.4.2","09:30",@"D:\Docs\paper.txt"};
+        var model=new Dictionary<string,string>();
+        for(int i=0;i<source.Length;i++)model[source[i].Replace("88 元","88 yuan")]=altered[i];
+        var actual=new TranslationPlan(source).Execute((en,input)=>Task.FromResult(
+            input.Select(line=>model.ContainsKey(line)?model[line]:"translated").ToArray())).GetAwaiter().GetResult();
+        for(int i=0;i<expected.Length;i++)
+            Verify(actual.Lines[i]=="translated "+expected[i],"Reject modified token or suffix: "+expected[i]);
+        var data=new Reading();data.Strings.Add("AB-OO1");data.Boxes.Add(new Rectangle(10,10,110,22));
+        var fixedText=data.WithText(new[]{"AB-001"}).WithText(new[]{"AB-001"});
+        using(var image=new Bitmap(220,80)){
+            var result=new Translation{Lines=new[]{"AB-001"}};
+            Verify(Editor.PaintTranslation(image,fixedText,result,Point.Empty).Count==1,"Retain corrected identifier when returning to the editor");
+            result.Lines[0]="AB-OO1";
+            Verify(Editor.PaintTranslation(image,fixedText,result,Point.Empty).Count==0,"Do not paint over matching original pixels");
+        }
+    }
     static void CheckOcrAndDirections(){
         using(var sample=new Bitmap(565,175,PixelFormat.Format32bppRgb)){
             using(Graphics g=Graphics.FromImage(sample)){

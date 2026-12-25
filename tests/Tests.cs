@@ -326,6 +326,8 @@ internal partial class Tests {
         Suite("Long capture",CheckLongCapture);
         Suite("New features",CheckFeatures);
         Suite("OCR and translation planning",CheckOcrAndDirections);
+        Suite("OCR seams",CheckOcrSeams);
+        Suite("Protected values and edits",CheckProtectedText);
         Suite("Forms",CheckUi);Suite("Editor",CheckEditor);Suite("Scroll",CheckScroll);Suite("Recognition",CheckRead);Suite("Keys",CheckKeys);Suite("Output",CheckOutput);
         Console.WriteLine("PASS "+passed+" FAIL "+failed);return failed;
     }

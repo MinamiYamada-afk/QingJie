@@ -1,4 +1,4 @@
-﻿轻截 1.4.3  |  Windows 10 / 11 64 位
+﻿轻截 1.4.4  |  Windows 10 / 11 64 位
 
 双击「轻截.exe」即可使用。无需安装或登录。
 运行环境为 .NET Framework 4.8。离线翻译需要 Windows OCR 语言包与 Microsoft Edge WebView2 运行时。

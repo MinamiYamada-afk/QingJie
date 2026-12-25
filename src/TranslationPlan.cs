@@ -27,6 +27,8 @@ internal sealed class TranslationPlan {
         @"|(?:[$€£¥￥]\s*"+Number+@"|"+Number+@"\s*元(?=$|[\s.,:;!/?，。：；！？、）]))"+
         @"|[0-9]+(?:[,.][0-9]+)+|[0-9]{3,}",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+    static readonly Regex OutputLiteral=new Regex(Number+@"\s+yuan\b|"+Literal.ToString(),
+        Literal.Options,Literal.MatchTimeout);
     static readonly Regex Status=new Regex(@"^(Download|Upload|Installation|Update|Backup|Sync) complete(?=$|[.!])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     readonly List<Row> work=new List<Row>();
     readonly string[] output;
@@ -55,15 +57,14 @@ internal sealed class TranslationPlan {
         return Literal.Replace(text,m=>Preserve(m.Value,english));
     }
     static bool Intact(string text,string result,bool english){
-        int start=0;
-        foreach(Match m in Literal.Matches(text)){
-            string token=Preserve(m.Value,english);
-            int index=result.IndexOf(token,start,StringComparison.Ordinal);
-            if(index<0)return false;
-            start=index+token.Length;
-            if(index>0&&char.IsDigit(token[0])&&(char.IsDigit(result[index-1])||"$€£".IndexOf(result[index-1])>=0))return false;
-            if(start<result.Length&&char.IsDigit(token[token.Length-1])&&char.IsDigit(result[start]))return false;
-        }
+        // Compare whole tokens. A URL, order ID or amount may survive verbatim
+        // as the prefix of a different value, e.g. 09:30 versus 09:30:59.
+        MatchCollection expected=Literal.Matches(text);
+        if(expected.Count==0)return true;
+        MatchCollection actual=OutputLiteral.Matches(result);
+        if(expected.Count!=actual.Count)return false;
+        for(int i=0;i<expected.Count;i++)
+            if(Preserve(expected[i].Value,english)!=actual[i].Value)return false;
         return true;
     }
     static bool CanTranslate(string text,bool english){

@@ -217,7 +217,7 @@ internal sealed class Home : PanelForm {
         }
     }
     void Help(){
-        string text="轻截    1.4.3    ·    Windows 独立版\r\n\r\n"+
+        string text="轻截    1.4.4    ·    Windows 独立版\r\n\r\n"+
             "在「设置」点快捷键框，直接按下组合键或 F8 等功能键。按退格键可清空，点「保存」生效。\r\n\r\n"+
             "拖动框选，或单击选中窗口。Ctrl + A 选中当前屏幕。框选前按 Ctrl + C 复制颜色值。\r\n\r\n"+
             "长截图  框选滚动内容，按 L 或点上下箭头。在选区内滚动，侧边预览会跟随拼接。按 E 继续编辑，Ctrl + S 保存，回车复制，Esc 取消。画面未对齐时往回滚动一点。\r\n\r\n"+

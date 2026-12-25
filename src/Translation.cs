@@ -56,7 +56,7 @@ internal partial class Editor {
         var marks=new List<Mark>();
         Rectangle clip=new Rectangle(Point.Empty,source.Size);
         for(int i=0;i<lines.Boxes.Count;i++){
-            if(lines.Strings[i].Trim()==result.Lines[i]||string.IsNullOrWhiteSpace(result.Lines[i]))continue;
+            if(string.IsNullOrWhiteSpace(result.Lines[i])||lines.TextOnImage(i).Trim()==result.Lines[i].Trim())continue;
             Rectangle r=lines.Boxes[i];
             Color bg=NearbyBackground(source,r);
             // Windows OCR line coordinates may sit a few pixels above the baseline.
