@@ -58,6 +58,7 @@ internal partial class Editor {
         for(int i=0;i<lines.Boxes.Count;i++){
             if(string.IsNullOrWhiteSpace(result.Lines[i])||lines.TextOnImage(i).Trim()==result.Lines[i].Trim())continue;
             Rectangle r=lines.Boxes[i];
+            if(r.Width<=0||r.Height<=0||!clip.IntersectsWith(r))continue;
             Color bg=NearbyBackground(source,r);
             // Windows OCR line coordinates may sit a few pixels above the baseline.
             int padX=Math.Max(3,r.Height/5),padY=Math.Max(2,r.Height/7);
@@ -67,14 +68,20 @@ internal partial class Editor {
             cover=Rectangle.Intersect(cover,clip);
             int end=Math.Min(clip.Right,cover.Right+Math.Max(24,r.Width));
             foreach(Rectangle other in lines.Boxes){
-                if(other==r)continue;
-                if(other.Left>=r.Right&&other.Bottom>r.Top&&other.Top<r.Bottom){
-                    end=Math.Min(end,other.Left-3);
-                    cover.Width=Math.Min(cover.Width,Math.Max(1,other.Left-cover.Left-1));
+                if(other==r||other.Width<=0||other.Height<=0)continue;
+                if(other.Bottom>r.Top&&other.Top<r.Bottom){
+                    // Padding must not erase a neighbouring column, even if it has no overlay.
+                    if(other.Left>=r.Right){
+                        end=Math.Min(end,other.Left-3);
+                        cover.Width=Math.Min(cover.Width,Math.Max(r.Right,other.Left-1)-cover.Left);
+                    }else if(other.Right<=r.Left&&other.Right>cover.Left){
+                        int left=Math.Min(r.Left,other.Right+1);
+                        cover=Rectangle.FromLTRB(left,cover.Top,cover.Right,cover.Bottom);
+                    }
                 }
                 if(other.Top>=r.Bottom&&other.Left<r.Right&&other.Right>r.Left)cover.Height=Math.Min(cover.Height,other.Top-cover.Top);
             }
-            if(cover.IsEmpty)continue;
+            if(cover.Width<=0||cover.Height<=0)continue;
             // Extend a translated line only when the extra area looks blank.
             int right=cover.Right;
             while(right<end){
@@ -85,10 +92,12 @@ internal partial class Editor {
                 }
                 if(!empty)break;right++;
             }
+            int textWidth=right-cover.Left;
+            if(textWidth<Mark.MinTranslationWidth)continue;
             Color ink=bg.GetBrightness()<.53f?Color.White:Color.FromArgb(25,25,25);
             cover.Offset(offset);
             marks.Add(new Mark{Kind=Tool.Translate,Color=ink,Background=bg,A=cover.Location,Mode=i,
-                B=new Point(cover.Right,cover.Bottom),Width=Math.Max(1,right+offset.X-cover.X),
+                B=new Point(cover.Right,cover.Bottom),Width=textWidth,
                 Content=result.Lines[i],Number=r.Height});
         }
         using(Graphics g=Graphics.FromImage(source)){

@@ -124,13 +124,15 @@ internal class PanelForm : Form {
     }
     protected override void Dispose(bool disposing){if(disposing)Tip.Dispose();base.Dispose(disposing);}
 }
-internal sealed class Home : PanelForm {
+internal sealed partial class Home : PanelForm {
     internal const int HotID=0x712;
     internal Keys Shortcut=Hotkeys.Default;
     internal bool HideWindow=true;
     internal int Delay;
     bool active,exiting,busy,restoreOnCancel,quickTranslate;
-    bool CanEdit {get{return !busy&&!exiting&&preferences==null&&Enabled;}}
+    // Native file dialogs can disable their owner without changing Control.Enabled.
+    bool Available {get{return !exiting&&preferences==null&&Enabled&&(!IsHandleCreated||Native.IsWindowEnabled(Handle));}}
+    bool CanEdit {get{return !busy&&Available;}}
     NotifyIcon tray;
     readonly string cfg;
     Prefs preferences;
@@ -152,7 +154,7 @@ internal sealed class Home : PanelForm {
         Add(Tool.Info,"",new Rectangle(225,113,40,34),Help,"关于轻截与使用帮助  F1").Bare=true;
         Add(Tool.Settings,"",new Rectangle(278,113,40,34),Settings,"快捷键与设置").Bare=true;
         RefreshControls();
-        wait.Tick+=delegate {wait.Stop();Take();};
+        wait.Tick+=delegate{FinishCountdown(Take);};
         DragEnter+=delegate(object s,DragEventArgs e){
             e.Effect=DragDropEffects.None;
             try{
@@ -181,9 +183,19 @@ internal sealed class Home : PanelForm {
             }
         }catch{}
     }
-    void SavePrefs(Keys key,bool hide){
-        Directory.CreateDirectory(Path.GetDirectoryName(cfg));
-        File.WriteAllLines(cfg,new string[]{((int)key).ToString(),hide?"1":"0",Delay.ToString()});
+    void SavePrefs(Keys key,bool hide,int seconds){
+        string path=Path.GetFullPath(cfg);
+        string folder=Path.GetDirectoryName(path);
+        Directory.CreateDirectory(folder);
+        // Keep the last good file if writing or replacing the new settings fails.
+        string temp=Path.Combine(folder,Path.GetRandomFileName());
+        try{
+            File.WriteAllLines(temp,new[]{((int)key).ToString(),hide?"1":"0",seconds.ToString()});
+            if(File.Exists(path))File.Replace(temp,path,null);
+            else File.Move(temp,path);
+        }finally{
+            if(File.Exists(temp))File.Delete(temp);
+        }
     }
     internal bool SetShortcut(Keys k,bool? saveHideWindow=null){
         if(Hotkeys.Problem(k)!=null)return false;
@@ -195,7 +207,7 @@ internal sealed class Home : PanelForm {
         }
         // Keep the old registration until both registration and persistence succeed.
         if(saveHideWindow.HasValue) {
-            try{SavePrefs(k,saveHideWindow.Value);}
+            try{SavePrefs(k,saveHideWindow.Value,Delay);}
             catch{
                 if(change&&k!=Keys.None)Native.UnregisterHotKey(Handle,nextID);
                 throw;
@@ -252,14 +264,18 @@ internal sealed class Home : PanelForm {
         }
         base.WndProc(ref m);
     }
+    void ChangeDelay(int seconds){
+        if(!CanEdit)return;
+        SavePrefs(Shortcut,HideWindow,seconds);
+        Delay=seconds;
+        RefreshControls();
+    }
     void DelayMenu(){
+        if(!CanEdit)return;
         Popup m=new Popup();
         foreach(int sec in new int[]{0,2,5,10}){
-            int val=sec;m.Command(sec==0?"无延时":sec+" 秒后截图",delegate{
-                Delay=val;
-                try{SavePrefs(Shortcut,HideWindow);}catch(Exception ex){Images.Error(this,ex);}
-                RefreshControls();
-            },glyph:Delay==sec?Tool.Tick:Tool.Clock);
+            int val=sec;
+            m.Command(sec==0?"无延时":sec+" 秒后截图",delegate{ChangeDelay(val);},glyph:Delay==sec?Tool.Tick:Tool.Clock);
         }
         m.OpenAt(this,delay.Bounds,false);
     }
@@ -269,7 +285,7 @@ internal sealed class Home : PanelForm {
     }
     void ExitApp(){exiting=true;Close();}
     void Settings(){
-        if(busy||preferences!=null)return;
+        if(!CanEdit)return;
         using(Prefs dialog=new Prefs(this)){
             preferences=dialog;
             try{if(dialog.ShowDialog(this)==DialogResult.OK)RefreshControls();}
@@ -277,6 +293,7 @@ internal sealed class Home : PanelForm {
         }
     }
     void Help(){
+        if(!CanEdit)return;
         using(Readout form=CreateHelp())form.ShowDialog(this);
     }
     internal static Readout CreateHelp(){
@@ -302,6 +319,16 @@ internal sealed class Home : PanelForm {
         busy=true;if(HideWindow)Hide();
         wait.Interval=seconds==0?175:seconds*1000;wait.Start();
     }
+    void FinishCountdown(Action take){
+        if(!wait.Enabled)return;
+        wait.Stop();
+        if(!Available){
+            busy=quickTranslate=false;
+            if(!exiting&&restoreOnCancel&&!Visible)Show();
+            return;
+        }
+        take();
+    }
     void Take(){
         try{
             Rectangle desk=SystemInformation.VirtualScreen;
@@ -311,6 +338,7 @@ internal sealed class Home : PanelForm {
         }catch(Exception e){busy=false;ShowHome();Images.Error(this,e);}
     }
     void OpenImage(){
+        if(!CanEdit)return;
         using(OpenFileDialog f=new OpenFileDialog()) {
             f.Filter="图片|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff|所有文件|*.*";f.RestoreDirectory=true;
             if(f.ShowDialog(this)==DialogResult.OK)OpenFile(f.FileName);

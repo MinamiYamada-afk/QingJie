@@ -13,7 +13,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("轻截")]
 [assembly: AssemblyProduct("轻截")]
 [assembly: AssemblyDescription("独立截图与标注工具")]
-[assembly: AssemblyVersion("1.4.7.0")]
+[assembly: AssemblyVersion("1.4.8.0")]
 
 namespace QingJie {
 internal static class Native {
@@ -22,6 +22,7 @@ internal static class Native {
     [DllImport("user32.dll")] internal static extern bool ReleaseCapture();
     [DllImport("user32.dll")] internal static extern IntPtr SendMessage(IntPtr hwnd,int msg,IntPtr wp, IntPtr lp);
     [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] internal static extern bool IsWindowEnabled(IntPtr hwnd);
     [DllImport("user32.dll")] internal static extern bool SetWindowDisplayAffinity(IntPtr hwnd,uint affinity);
     [DllImport("user32.dll")] internal static extern bool GetWindowDisplayAffinity(IntPtr hwnd,out uint affinity);
     [DllImport("user32.dll")] internal static extern IntPtr WindowFromPoint(Point pt);
@@ -175,12 +176,21 @@ internal static class Program {
                     app.Opacity=0;
                     app.Shown+=delegate{app.Hide();app.Opacity=1;};
                 }
-                RegisteredWaitHandle wait=ThreadPool.RegisterWaitForSingleObject(show,delegate {
-                    try{app.BeginInvoke(new Action(app.ShowHome));}catch(InvalidOperationException){}
-                },null,-1,false);
-                Application.Run(app);wait.Unregister(null);
+                RunWithActivation(app,show,app.ShowHome);
             }
         }
+    }
+    internal static void RunWithActivation(Form app,WaitHandle show,Action activate){
+        RegisteredWaitHandle wait=null;
+        // AutoReset retains an early signal until the handle exists and --tray has hidden the form.
+        app.Shown+=delegate{
+            wait=ThreadPool.RegisterWaitForSingleObject(show,delegate{
+                try{app.BeginInvoke(activate);}
+                catch(InvalidOperationException){} // The window closed while a callback was queued.
+            },null,-1,false);
+        };
+        try{Application.Run(app);}
+        finally{if(wait!=null)wait.Unregister(null);}
     }
 }
 }

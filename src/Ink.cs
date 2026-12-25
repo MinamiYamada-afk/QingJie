@@ -15,6 +15,8 @@ internal sealed class Mark {
     internal string Content="";
     internal Size Measured;
     internal Rectangle TranslatedText;
+    // One pixel is reserved for the right margin. A glyph needs at least one more.
+    internal const int MinTranslationWidth=2;
     internal static Rectangle Span(Point a,Point b){
         return Rectangle.FromLTRB(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Max(a.X,b.X),Math.Max(a.Y,b.Y));
     }
@@ -59,8 +61,12 @@ internal sealed class Mark {
         return true;
     }
     internal void Draw(Graphics g,Bitmap pixels) {
-        Art.Quality(g);
         Rectangle r=Span(A,B);
+        if(Kind==Tool.Translate){
+            TranslatedText=Rectangle.Empty;
+            if(Width<MinTranslationWidth||r.Width<=0||r.Height<=0||string.IsNullOrWhiteSpace(Content))return;
+        }
+        Art.Quality(g);
         using(Pen pen=new Pen(Color,Width)) using(Brush fill=new SolidBrush(Color)) {
             pen.LineJoin=LineJoin.Round;pen.StartCap=pen.EndCap=LineCap.Round;
             switch(Kind){
@@ -73,14 +79,16 @@ internal sealed class Mark {
                     using(Font f=Art.Font(size)){
                         SizeF measured=g.MeasureString(Content,f,int.MaxValue,fmt);
                         float sx=Math.Min(1,(Width-1f)/Math.Max(measured.Width,1));
-                        GraphicsState state=g.Save();
                         float sy=Math.Max(.68f,sx);
                         float top=r.Top+(r.Height-measured.Height*sy)/2f;
-                        TranslatedText=Rectangle.Ceiling(new RectangleF(r.Left,top,measured.Width*sx,measured.Height*sy));
-                        g.TranslateTransform(r.Left,top);
-                        g.ScaleTransform(sx,sy);
-                        g.DrawString(Content,f,fill,PointF.Empty,fmt);
-                        g.Restore(state);
+                        GraphicsState state=g.Save();
+                        try{
+                            g.SetClip(new Rectangle(r.Left,r.Top,Width,r.Height),CombineMode.Intersect);
+                            g.TranslateTransform(r.Left,top);
+                            g.ScaleTransform(sx,sy);
+                            g.DrawString(Content,f,fill,PointF.Empty,fmt);
+                            TranslatedText=Rectangle.Ceiling(new RectangleF(r.Left,top,measured.Width*sx,measured.Height*sy));
+                        }finally{g.Restore(state);}
                     }
                 }
                 break;

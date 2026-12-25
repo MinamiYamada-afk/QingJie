@@ -229,7 +229,11 @@ internal partial class Editor {
     protected override void OnKeyUp(KeyEventArgs e){
         if(e.KeyCode==Keys.Space){space=false;CursorAt(mouse);}base.OnKeyUp(e);
     }
-    protected override void OnDeactivate(EventArgs e){space=false;base.OnDeactivate(e);}
+    protected override void OnDeactivate(EventArgs e){
+        space=false;
+        if(drag!=Dragging.None)CancelDrag();
+        base.OnDeactivate(e);
+    }
     protected override bool ProcessCmdKey(ref Message msg,Keys k){
         if(scrolling){ScrollKey(k);return true;}
         if(working){if(k==Keys.Escape)Close();return true;}

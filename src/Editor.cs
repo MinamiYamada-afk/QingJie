@@ -26,6 +26,7 @@ internal partial class Editor : Form {
     MouseButtons dragButton;
     Point start,down,oldOrigin;
     Rectangle before;
+    bool chosenBeforeDrag;
     int handle=-1,marked=-1,editing=-1;
     Mark draft;
     TextBox editor;
@@ -60,7 +61,8 @@ internal partial class Editor : Form {
     Point ToImage(Point p){return new Point((int)Math.Floor((p.X-origin.X)/zoom),(int)Math.Floor((p.Y-origin.Y)/zoom));}
     Point Limit(Point p,Rectangle r){return new Point(Art.Clamp(p.X,r.Left,r.Right),Art.Clamp(p.Y,r.Top,r.Bottom));}
     Rectangle Suggest(Point p) {
-        if(live)foreach(Rectangle r in windows)if(r.Contains(p))return r;
+        if(!live)return full;
+        foreach(Rectangle r in windows)if(r.Contains(p))return r;
         return Monitor(p);
     }
     void Badge(Graphics g,string s,Rectangle r) {
@@ -219,7 +221,7 @@ internal partial class Editor : Form {
         if(handle!=-1){drag=Dragging.Resize;}
         else if(!chosen||!box.Contains(start)){
             if(!live&&!View(full).Contains(mouse))return;
-            chosen=false;drag=Dragging.Choose;box=Rectangle.Empty;LayoutBar();
+            chosenBeforeDrag=chosen;chosen=false;drag=Dragging.Choose;box=Rectangle.Empty;LayoutBar();
         }else if(current==Tool.Move){
             drag=Dragging.Move;
         }else if(current==Tool.Text){
@@ -320,7 +322,7 @@ internal partial class Editor : Form {
     }
     void CancelDrag(){
         if(drag==Dragging.Mark)layers.Render();
-        if(drag==Dragging.Choose)chosen=false;
+        if(drag==Dragging.Choose)chosen=chosenBeforeDrag;
         box=before;drag=Dragging.None;dragButton=MouseButtons.None;draft=null;Capture=false;marked=-1;LayoutBar();Invalidate();
     }
     void ConstrainOrigin(){

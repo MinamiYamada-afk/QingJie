@@ -370,6 +370,7 @@ internal partial class Tests {
         if(args.Length==1&&args[0]=="--translate")return TranslateTest();
         if(args.Length==1&&args[0]=="--ocr-benchmark")return MeasureOcr();
         CheckBugRegressions();
+        CheckInteractions();
         Suite("Shortcut dialog",CheckKeyDialog);
         Suite("Long capture",CheckLongCapture);
         Suite("Fast scroll and recovery",CheckRapidScroll);

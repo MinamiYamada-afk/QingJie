@@ -53,7 +53,7 @@ if($BuildSmoke){
     if($LASTEXITCODE -ne 0){throw 'Smoke test compile failed'}
 }
 if($Test) {
-    & $csc $flags /target:exe /out:build\Tests.exe /main:QingJie.Tests src\*.cs tests\Tests.cs tests\TranslationTests.cs tests\LongCaptureTests.cs tests\FeatureTests.cs tests\QualityTests.cs tests\BugRegressionTests.cs tests\OcrBenchmark.cs
+    & $csc $flags /target:exe /out:build\Tests.exe /main:QingJie.Tests src\*.cs tests\Tests.cs tests\TranslationTests.cs tests\LongCaptureTests.cs tests\FeatureTests.cs tests\QualityTests.cs tests\BugRegressionTests.cs tests\InteractionTests.cs tests\OcrBenchmark.cs
     if($LASTEXITCODE -ne 0){throw 'Test compile failed'}
     & .\build\Tests.exe
     if($LASTEXITCODE -ne 0){throw 'Failed tests'}
