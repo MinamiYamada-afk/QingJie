@@ -175,7 +175,7 @@ internal partial class Editor {
                     bool resume=await closed.Task;
                     if(IsDisposed||Disposing)return;
                     if(resume){
-                        if(view.DisplayTranslation)ShowTranslation(reading,view.Result);
+                        if(view.DisplayTranslation)ShowTranslation(view.CorrectedSource,view.Result);
                         else EndTranslation(false);
                     }else{Finished=true;Close();return;}
                 }

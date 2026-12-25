@@ -29,7 +29,7 @@ internal partial class Editor {
             }
             if(IsDisposed||Disposing)return;
             if(lines.Strings.Count==0){Notice("没有识别到文字，请框选更清晰的内容");return;}
-            Translation result=await Offline.Run(this,lines.Strings,direction);
+            Translation result=await Offline.Run(this,lines.Strings,direction,lines.Boxes);
             if(IsDisposed||Disposing)return;
             ShowTranslation(lines,result);
         }catch(OperationCanceledException){}
@@ -102,7 +102,10 @@ internal partial class Editor {
         Bitmap ready=Images.Copy(layers.Canvas,box);
         try{
             marks=PaintTranslation(ready,lines,result,box.Location);
-            if(marks.Count==0){Notice("没有可替换的文字，请重新选择中英文区域");return;}
+            if(marks.Count==0){
+                EndTranslation(false);
+                Notice("没有可替换的文字，请重新选择中英文区域");return;
+            }
             if(translated!=null)translated.Dispose();
             translated=ready;ready=null;
         }finally{if(ready!=null)ready.Dispose();}

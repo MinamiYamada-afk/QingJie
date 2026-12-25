@@ -5,6 +5,7 @@
 *.dll binary
 *.wasm binary
 *.bin binary
+*.onnx binary
 *.spm binary
 *.png binary
 lib/language/*.js -text

@@ -10,6 +10,7 @@ using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 using Windows.Foundation;
 using Point=System.Drawing.Point;
+using Size=System.Drawing.Size;
 
 namespace QingJie {
 internal sealed class WordBox {
@@ -21,6 +22,15 @@ internal class Reading {
     internal readonly List<Rectangle> Boxes=new List<Rectangle>();
     internal readonly List<string> Strings=new List<string>();
     internal string Plain {get{return string.Join(Environment.NewLine,Strings.ToArray());}}
+    internal Reading WithText(string[] rows){
+        if(rows.Length!=Boxes.Count)throw new ArgumentException("文字行数与图片不一致。");
+        var corrected=new Reading();
+        for(int i=0;i<rows.Length;i++){
+            corrected.Strings.Add(rows[i]);corrected.Boxes.Add(Boxes[i]);
+            corrected.Words.Add(i<Words.Count&&rows[i]==Strings[i]?Words[i]:new List<WordBox>());
+        }
+        return corrected;
+    }
 }
 internal static class Recognition {
     internal static byte[] Pixels(Bitmap frame){
@@ -32,22 +42,53 @@ internal static class Recognition {
         }finally{frame.UnlockBits(data);}
         return bytes;
     }
-    static Rectangle OriginalSize(Rectangle r){
-        return Rectangle.FromLTRB(r.Left*2/3,r.Top*2/3,(r.Right*2+2)/3,(r.Bottom*2+2)/3);
+    static Rectangle OriginalSize(Rectangle r,Size source,Size scaled){
+        return Rectangle.Intersect(new Rectangle(Point.Empty,source),Rectangle.FromLTRB(
+            r.Left*source.Width/scaled.Width,r.Top*source.Height/scaled.Height,
+            (r.Right*source.Width+scaled.Width-1)/scaled.Width,(r.Bottom*source.Height+scaled.Height-1)/scaled.Height));
     }
     internal static Reading ReadForTranslation(Bitmap frame){
-        Reading original=Read(frame);
-        int small=0;
-        foreach(Rectangle line in original.Boxes)if(line.Height<16)small++;
-        if(frame.Width>2450||frame.Height>2450||small*2<original.Boxes.Count)return original;
-        using(Bitmap enlarged=Images.Resize(frame,frame.Width*3/2,frame.Height*3/2)){
-            Reading data=Read(enlarged);
-            for(int i=0;i<data.Boxes.Count;i++){
-                data.Boxes[i]=OriginalSize(data.Boxes[i]);
-                foreach(WordBox word in data.Words[i])word.Box=OriginalSize(word.Box);
+        using(Bitmap enhanced=Contrast(frame)){
+            Bitmap input=enhanced??frame;
+            Reading result=Read(input);
+            int small=0;
+            foreach(Rectangle line in result.Boxes)if(line.Height<16)small++;
+            if(small*2>=result.Boxes.Count&&input.Width<=2450&&input.Height<=2450){
+                double factor=Math.Min(3700.0/Math.Max(input.Width,input.Height),
+                    Math.Min(input.Width,input.Height)<20?3.0:2.0);
+                int w=(int)(input.Width*factor),h=(int)(input.Height*factor);
+                using(Bitmap enlarged=Images.Resize(input,w,h)){
+                    Reading data=Read(enlarged);
+                    for(int i=0;i<data.Boxes.Count;i++){
+                        data.Boxes[i]=OriginalSize(data.Boxes[i],input.Size,enlarged.Size);
+                        foreach(WordBox word in data.Words[i])word.Box=OriginalSize(word.Box,input.Size,enlarged.Size);
+                    }
+                    if(data.Boxes.Count>=result.Boxes.Count)result=data;
+                }
             }
-            return data.Boxes.Count<original.Boxes.Count?original:data;
+            LineRecognizer.Refine(input,result);
+            return result;
         }
+    }
+    static Bitmap Contrast(Bitmap frame){
+        if((long)frame.Width*frame.Height>8000000)return null;
+        int min=255,max=0;
+        int step=Math.Max(1,(int)Math.Sqrt(frame.Width*frame.Height/30000.0));
+        for(int y=0;y<frame.Height;y+=step)for(int x=0;x<frame.Width;x+=step){
+            Color c=frame.GetPixel(x,y);
+            int v=(c.R*77+c.G*150+c.B*29)>>8;
+            min=Math.Min(min,v);max=Math.Max(max,v);
+            if(max-min>=155)return null;
+        }
+        if(max-min<12)return null;
+        float scale=255f/(max-min),offset=-min*scale/255;
+        Bitmap enhanced=new Bitmap(frame.Width,frame.Height,PixelFormat.Format32bppRgb);
+        using(Graphics g=Graphics.FromImage(enhanced))
+        using(ImageAttributes attr=new ImageAttributes()){
+            attr.SetColorMatrix(new ColorMatrix{Matrix00=scale,Matrix11=scale,Matrix22=scale,Matrix40=offset,Matrix41=offset,Matrix42=offset});
+            g.DrawImage(frame,new Rectangle(Point.Empty,frame.Size),0,0,frame.Width,frame.Height,GraphicsUnit.Pixel,attr);
+        }
+        return enhanced;
     }
     internal static Reading Read(Bitmap frame){
         OcrEngine engine=OcrEngine.TryCreateFromUserProfileLanguages();

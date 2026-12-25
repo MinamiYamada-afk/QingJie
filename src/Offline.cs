@@ -3,7 +3,8 @@ using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
+using System.Drawing;
+using System.Threading;
 using System.Security.Cryptography;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -15,18 +16,13 @@ internal sealed class Translation {
     internal bool FromEnglish;
     internal string Plain{get{return string.Join(Environment.NewLine,Lines);}}
     internal string Title{get{return FromEnglish?"英语 → 中文":"中文 → 英语";}}
-    internal static bool IsEnglish(string text) {
-        int zh=Regex.Matches(text,@"[\u3400-\u9fff]").Count;
-        int en=Regex.Matches(text,@"[a-zA-Z]").Count;
-        return en>0&&en>zh*2;
-    }
 }
 internal static class Offline {
     const string Host="translate.qingjie.invalid";
     const string Origin="https://"+Host+"/";
     internal static string CacheRoot=Images.DataDir;
     static string folder {get{return Path.Combine(CacheRoot,"Translator-1.1");}}
-    static bool configured;
+    static readonly SemaphoreSlim startup=new SemaphoreSlim(1,1);
     static CoreWebView2Environment environment;
     static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
     internal class Reply {
@@ -56,27 +52,22 @@ internal static class Offline {
         }
     }
     static async Task<CoreWebView2Environment> Prepare() {
-        if(!configured){
-            await Task.Run((Action)Unpack);
-            CoreWebView2Environment.SetLoaderDllFolderPath(folder);configured=true;
-        }
-        if(environment==null){
-            var opt=new CoreWebView2EnvironmentOptions("--disable-background-networking --disable-sync --disable-component-update --disable-features=msEdgeTranslate,Translate");
-            environment=await CoreWebView2Environment.CreateAsync(null,Path.Combine(CacheRoot,"WebView2"),opt);
-        }
-        return environment;
+        await startup.WaitAsync();
+        try{
+            if(environment==null){
+                await Task.Run((Action)Unpack);
+                CoreWebView2Environment.SetLoaderDllFolderPath(folder);
+                var opt=new CoreWebView2EnvironmentOptions("--disable-background-networking --disable-sync --disable-component-update --disable-features=msEdgeTranslate,Translate");
+                environment=await CoreWebView2Environment.CreateAsync(null,Path.Combine(CacheRoot,"WebView2"),opt);
+            }
+            return environment;
+        }finally{startup.Release();}
     }
-    internal static async Task<Translation> Run(Form owner,IList<string> lines,bool? fromEnglish=null) {
-        bool english=fromEnglish??Translation.IsEnglish(string.Join(" ",lines));
-        List<int> indices=new List<int>();List<string> input=new List<string>();
-        string[] output=new string[lines.Count];
-        for(int i=0;i<lines.Count;i++) {
-            string line=lines[i].Trim();
-            output[i]=line;
-            if(!Regex.IsMatch(line,english?"[A-Za-z]":@"[\u3400-\u9fff]"))continue;
-            input.Add(line);indices.Add(i);
-        }
-        if(input.Count==0)throw new InvalidOperationException("没有识别出中英文，请重新框选文字。");
+    internal static Task<Translation> Run(Form owner,IList<string> lines,bool? fromEnglish=null,IList<Rectangle> layout=null){
+        var plan=new TranslationPlan(lines,fromEnglish,layout);
+        return plan.Execute((english,input)=>Batch(owner,english,input));
+    }
+    static async Task<string[]> Batch(Form owner,bool english,List<string> input) {
         var env=await Prepare();
         if(owner.IsDisposed||owner.Disposing)throw new OperationCanceledException();
         var controller=await env.CreateCoreWebView2ControllerAsync(owner.Handle);
@@ -111,8 +102,7 @@ internal static class Offline {
             web.Navigate(Origin+"translation.html");
             if(await Task.WhenAny(done.Task,Task.Delay(90000))!=done.Task)throw new TimeoutException("翻译超时，请缩小选区重试。");
             Reply reply=await done.Task;
-            for(int i=0;i<indices.Count;i++)if(!string.IsNullOrWhiteSpace(reply.result[i]))output[indices[i]]=reply.result[i];
-            return new Translation{FromEnglish=english,Lines=output};
+            return reply.result;
         }finally{
             owner.Disposed-=stop;controller.Close();
         }

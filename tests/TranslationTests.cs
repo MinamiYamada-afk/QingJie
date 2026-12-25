@@ -31,6 +31,7 @@ internal partial class Tests {
                             if(en)await ed.TestReviewFlow();
                         }
                     }
+                    await CheckTranslationQuality(host);
                 }catch(Exception ex){Console.WriteLine(ex);failed++;}
                 finally{Application.ExitThread();}
             }));
@@ -80,6 +81,10 @@ internal partial class Editor {
         Console.WriteLine(sourceLines.Plain+"\n=>\n"+translation.Plain);
         Tests.Verify(translation.FromEnglish==en&&TranslatedVisible,"Automatic direction");
         Tests.Verify(Regex.IsMatch(translation.Plain,en?"[\u4e00-\u9fff]":"[a-zA-Z]{4}"),"Translation output");
+        if(!en){
+            Tests.Verify(sourceLines.Strings[0]=="项目进度"&&sourceLines.Plain.Contains("关闭窗口"),"Chinese heading and window glyphs");
+            Tests.Verify(Regex.IsMatch(translation.Lines[0],"project",RegexOptions.IgnoreCase)&&Regex.IsMatch(translation.Lines[0],"progress",RegexOptions.IgnoreCase),"Project progress keeps both key terms");
+        }
         RenderSample(en?"english-chinese":"chinese-english");
         Tests.Verify(buttons.Count==16&&buttons[7].Tool==Tool.Translate&&buttons[8].Tool==Tool.Ocr,"All tools remain after translation");
         ClickTool(Tool.Translate);Tests.Verify(!TranslatedVisible,"Show original");

@@ -27,8 +27,9 @@ internal sealed class ReviewWindow : PanelForm {
     internal bool ReturnToEditor {get;private set;}
     internal Func<bool> CanResume;
     internal Translation Result {get;private set;}
+    internal Reading CorrectedSource {get;private set;}
     internal ReviewWindow(Bitmap image,Reading reading,Translation existing=null,bool show=false):base("轻截 · 提取文字",1110,500,true){
-        source=image;lines=reading;sourceText=lines.Plain;
+        source=image;lines=CorrectedSource=reading;sourceText=lines.Plain;
         Rectangle work=Screen.FromPoint(Cursor.Position).WorkingArea;
         MinimumSize=new Size(Math.Min(D(590),work.Width),Math.Min(D(315),work.Height));
         Size=new Size(Math.Min(Width,work.Width),Math.Min(Height,work.Height));
@@ -67,6 +68,7 @@ internal sealed class ReviewWindow : PanelForm {
         Button(Tool.ActualSize,"原始大小  1:1",delegate{canvas.ZoomBy(0);});
         Button(Tool.Rotate,"顺时针旋转",canvas.Rotate);
         Button(Tool.Edit,"返回截图编辑",delegate{
+            if(!ApplyCorrections())return;
             if(CanResume!=null&&!CanResume()){
                 MessageBox.Show(this,"请先完成当前截图或关闭设置。","轻截",MessageBoxButtons.OK,MessageBoxIcon.Information);return;
             }
@@ -216,17 +218,23 @@ internal sealed class ReviewWindow : PanelForm {
     internal async Task SwitchTranslation(){
         if(canvas.Busy)return;
         if(DisplayTranslation){
-            translationText=Body.Text;SetPicture(false);return;
+            translationText=Body.Text;
+            if(Body.Lines.Length==lines.Boxes.Count)ApplyCorrections();
+            SetPicture(false);return;
         }
         string input=Body.Text;
         string[] rows=Body.Lines;
         if(Result==null||input!=sourceText){
+            if(rows.Length!=lines.Boxes.Count){
+                if(!PanelOpen)TogglePanel();
+                throw new InvalidOperationException("校对后行数与原图不一致，无法逐行覆盖。请在文字栏右键选择翻译文字，或恢复原行数。");
+            }
             Busy(true);
             try{
-                // Only map corrected paragraphs back to the image when their line count still matches.
-                Translation result=await Offline.Run(this,rows.Length==lines.Boxes.Count?(IList<string>)rows:lines.Strings);
+                Translation result=await Offline.Run(this,rows,null,lines.Boxes);
                 if(IsDisposed||Disposing)return;
                 Install(result);
+                CorrectedSource=lines.WithText(rows);
             }finally{if(!IsDisposed&&!Disposing)Busy(false);}
         }
         sourceText=input;SetPicture(true);
@@ -234,8 +242,20 @@ internal sealed class ReviewWindow : PanelForm {
     }
     string Chosen(){return Body.SelectionLength>0?Body.SelectedText:Body.Text;}
     void CopyText(){Images.ClipText(Chosen());}
-    void CopyImage(){using(Bitmap b=canvas.Export())Images.Clip(b);}
-    void SaveImage(){using(Bitmap b=canvas.Export())Images.Save(this,b);}
+    internal bool ApplyCorrections(){
+        if(!DisplayTranslation||Body.Text==Result.Plain)return true;
+        string[] rows=Body.Lines;
+        if(rows.Length!=lines.Boxes.Count){
+            if(!PanelOpen)TogglePanel();
+            MessageBox.Show(this,"译文行数与原图不一致，请恢复原行数，或单独保存文字。","轻截",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            return false;
+        }
+        Install(new Translation{Lines=rows,FromEnglish=Result.FromEnglish});
+        canvas.Picture=translated;Remap();canvas.Invalidate();
+        return true;
+    }
+    void CopyImage(){if(ApplyCorrections())using(Bitmap b=canvas.Export())Images.Clip(b);}
+    void SaveImage(){if(ApplyCorrections())using(Bitmap b=canvas.Export())Images.Save(this,b);}
     void SaveText(){
         using(SaveFileDialog d=new SaveFileDialog{FileName=Images.Stamp,DefaultExt="txt",Filter="文本|*.txt",RestoreDirectory=true})
             if(d.ShowDialog(this)==DialogResult.OK)File.WriteAllText(d.FileName,Body.Text,System.Text.Encoding.UTF8);

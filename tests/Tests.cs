@@ -321,9 +321,11 @@ internal partial class Tests {
     [STAThread] static int Main(string[] args) {
         Program.Resolve();Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         if(args.Length==1&&args[0]=="--translate")return TranslateTest();
+        if(args.Length==1&&args[0]=="--ocr-benchmark")return MeasureOcr();
         Suite("Shortcut dialog",CheckKeyDialog);
         Suite("Long capture",CheckLongCapture);
         Suite("New features",CheckFeatures);
+        Suite("OCR and translation planning",CheckOcrAndDirections);
         Suite("Forms",CheckUi);Suite("Editor",CheckEditor);Suite("Scroll",CheckScroll);Suite("Recognition",CheckRead);Suite("Keys",CheckKeys);Suite("Output",CheckOutput);
         Console.WriteLine("PASS "+passed+" FAIL "+failed);return failed;
     }
